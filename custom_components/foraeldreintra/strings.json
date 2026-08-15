@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ForældreIntra",
+        "description": "Enter your credentials to fetch weekly plan and homework.",
+        "data": {
+          "school_url": "School URL",
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "auth": "Authentication failed.",
+      "cannot_connect": "Could not connect.",
+      "unknown": "Unknown error."
+    },
+    "abort": {
+      "already_configured": "This account is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "description": "Choose children and what should be exposed.",
+        "data": {
+          "selected_children": "Children",
+          "display_period": "Display period",
+          "show_homework_sensors": "Show homework sensors",
+          "add_homework_markdown": "Add markdown to homework",
+          "include_weekplan_general": "Include General in combined weekly plan",
+          "include_weekplan_focus": "Include Focus in combined weekly plan",
+          "include_weekplan_schedule": "Include Schedule in combined weekly plan",
+          "show_weekplan_sensors": "Show combined weekly plan sensor",
+          "show_weekplan_general_sensors": "Show separate weekly plan general sensor",
+          "show_weekplan_focus_sensors": "Show separate weekly plan focus sensor",
+          "show_weekplan_schedule_sensors": "Show separate weekly plan schedule sensor",
+          "add_weekplan_markdown": "Add markdown to weekly plan",
+          "subject_aliases": "Subject aliases (e.g. BOOS=Booster, SVØM=Svømning, MAS=)",
+          "weekplan_derived_homework_enabled": "Add derived homework from weekly plan",
+          "weekplan_derived_homework_keywords": "Weekly plan keywords for derived homework (e.g. diktatord, øveord)"
+        }
+      }
+    }
+  }
+}

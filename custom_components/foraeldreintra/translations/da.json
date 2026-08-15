@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ForældreIntra",
+        "description": "Indtast dine oplysninger for at hente ugeplan og lektier.",
+        "data": {
+          "school_url": "Skolens URL (fx https://xxxx.m.skoleintra.dk/)",
+          "username": "Brugernavn",
+          "password": "Adgangskode"
+        }
+      }
+    },
+    "error": {
+      "auth": "Login fejlede. Tjek brugernavn/adgangskode og skolens URL.",
+      "cannot_connect": "Kunne ikke hente data. Prøv igen senere.",
+      "unknown": "Ukendt fejl."
+    },
+    "abort": {
+      "already_configured": "Denne konto er allerede sat op."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Indstillinger",
+        "description": "Vælg hvilke børn der vises samt hvad der skal udstilles.",
+        "data": {
+          "selected_children": "Børn",
+          "display_period": "Visningsperiode",
+          "show_homework_sensors": "Vis lektie-sensorer",
+          "add_homework_markdown": "Tilføj markdown til lektier",
+          "include_weekplan_general": "Medtag Generelt i samlet ugeplan",
+          "include_weekplan_focus": "Medtag Fokus i samlet ugeplan",
+          "include_weekplan_schedule": "Medtag Skema i samlet ugeplan",
+          "show_weekplan_sensors": "Vis samlet ugeplan-sensor",
+          "show_weekplan_general_sensors": "Vis separat sensor for ugeplan generelt",
+          "show_weekplan_focus_sensors": "Vis separat sensor for ugeplan fokus",
+          "show_weekplan_schedule_sensors": "Vis separat sensor for ugeplan skema",
+          "add_weekplan_markdown": "Tilføj markdown til ugeplan",
+          "subject_aliases": "Fag-oversættelser (fx BOOS=Booster, SVØM=Svømning, MAS=)",
+          "weekplan_derived_homework_enabled": "Tilføj afledte lektier fra ugeplan",
+          "weekplan_derived_homework_keywords": "Nøgleord til afledte lektier fra ugeplan (fx diktatord, øveord)"
+        }
+      }
+    }
+  }
+}
