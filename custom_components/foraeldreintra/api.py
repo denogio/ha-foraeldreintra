@@ -20,6 +20,8 @@ from .api_parser import (
     _parse_weekplan_page,
 )
 
+_MAX_RESPONSE_HEADER_SIZE = 64 * 1024
+
 
 class ForaldreIntraAuthError(Exception):
     """Login/auth fejl."""
@@ -76,6 +78,8 @@ class ForaldreIntraClient:
             self._login_url,
             headers=self._headers,
             allow_redirects=True,
+            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
+            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
         ) as resp:
             text = await resp.text()
             if resp.status >= 400:
@@ -101,6 +105,8 @@ class ForaldreIntraClient:
             data=payload,
             headers=self._headers,
             allow_redirects=True,
+            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
+            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
         ) as resp:
             text2 = await resp.text()
             if resp.status >= 400:
@@ -127,6 +133,8 @@ class ForaldreIntraClient:
             data=form_data,
             headers=self._headers,
             allow_redirects=True,
+            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
+            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
         ) as resp:
             final_text = await resp.text()
             final_url = str(resp.url)
@@ -369,6 +377,8 @@ class ForaldreIntraClient:
             self._base_url,
             headers=self._headers,
             allow_redirects=True,
+            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
+            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
         ) as resp:
             text = await resp.text()
             if resp.status >= 400:
@@ -380,6 +390,8 @@ class ForaldreIntraClient:
             url,
             headers=self._headers,
             allow_redirects=True,
+            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
+            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
         ) as resp:
             text = await resp.text()
 
