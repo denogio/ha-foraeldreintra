@@ -2,6 +2,18 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.2.3
+
+### Rettet
+
+- **En besked kan åbnes igen** på beskedkortet. Før skete der intet, når man åbnede en besked, man lige havde lukket.
+- **Antallet af ulæste på beskedkortet** tæller nu alle beskeder, også dem længere nede end kortets `limit`. Det passer derfor med beskedsensorerne.
+
+### Nyt
+
+- **Alle og Ulæste** øverst på beskedkortet. Ulæste viser kun de ulæste beskeder, også gamle, med en kort forklaring: ulæst betyder ulæst på ForældreIntra, og at åbne en besked i Home Assistant ændrer det ikke. `unread_only: true` starter kortet på Ulæste.
+- **[`beskeder.yaml`](docs/dashboards/beskeder.yaml)** har ikke længere overskriften "Ulæste skolebeskeder" med et tal pr. barn uden navn. Kortet viser selv antallet.
+
 ## 3.2.2
 
 ### Rettet
@@ -81,6 +93,18 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.2.3
+
+### Fixed
+
+- **A message opens again** on the messages card. Before, nothing happened when you opened a message you had just closed.
+- **The unread count on the messages card** now counts every message, also those below the card's `limit`, so it matches the messages sensors.
+
+### New
+
+- **All and Unread** at the top of the messages card (Danish labels "Alle" and "Ulæste"). Unread shows only the unread messages, old ones included, with a short note: unread means unread at ForældreIntra, and opening a message in Home Assistant does not change that. `unread_only: true` starts the card on Unread.
+- **[`beskeder.yaml`](docs/dashboards/beskeder.yaml)** no longer has the "Ulæste skolebeskeder" heading with an unnamed count per child. The card shows the count itself.
 
 ## 3.2.2
 

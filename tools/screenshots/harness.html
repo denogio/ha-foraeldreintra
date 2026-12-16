@@ -119,7 +119,9 @@
     let card;
     if (view === "messages") {
       card = document.createElement("foraeldreintra-messages-card");
-      card.setConfig({ type: "custom:foraeldreintra-messages-card" });
+      const config = { type: "custom:foraeldreintra-messages-card" };
+      if (params.get("limit")) config.limit = Number(params.get("limit"));
+      card.setConfig(config);
     } else if (view === "homework") {
       card = document.createElement("foraeldreintra-homework-card");
       card.setConfig({ type: "custom:foraeldreintra-homework-card", entity: "sensor.foraeldreintra_lektier_alle" });

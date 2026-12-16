@@ -17,15 +17,8 @@ views:
       - type: grid
         column_span: 2
         cards:
-          - type: heading
-            heading: Ulæste skolebeskeder
-            icon: mdi:email-lock
-            badges:
-              - type: entity
-                entity: sensor.foraeldreintra_anna_bogh_beskeder
-                show_state: true
-                show_icon: true
           - type: custom:foraeldreintra-messages-card
+            title: Skolebeskeder
             limit: 20
             grid_options:
               columns: full

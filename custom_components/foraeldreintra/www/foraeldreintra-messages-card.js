@@ -8,7 +8,7 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.1.1";
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.2.0";
 
 const FIM_ACCENT_COUNT = 6;
 // Attachments open through HA's signed paths (auth/sign_path): a short lived
@@ -56,6 +56,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     this._hass = null;
     this._signature = "";
     this._open = new Set();
+    this._unreadOnly = false;
     this._threads = new Map(); // cache key -> { state: "loading" | "ok" | "error", data }
     this._signed = new Map(); // attachment path -> { url, at }
     this._signing = new Map();
@@ -78,6 +79,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       limit: Number.isFinite(Number(c.limit)) ? Math.max(1, Math.min(50, Number(c.limit))) : 10,
       unread_only: c.unread_only === true,
     };
+    this._unreadOnly = this._config.unread_only;
     this._signature = "";
     this._render();
   }
@@ -146,10 +148,9 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
         });
       }
     }
-    let list = [...rows.values()];
-    if (this._config.unread_only) list = list.filter((r) => r.unread);
+    const list = [...rows.values()];
     list.sort((a, b) => b.day - a.day || b.order - a.order);
-    return list.slice(0, this._config.limit);
+    return list;
   }
 
   _cacheKey(conv) {
@@ -159,7 +160,11 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
   async _loadThread(conv) {
     const key = this._cacheKey(conv);
     const cached = this._threads.get(key);
-    if (cached && cached.state !== "error") return;
+    if (cached && cached.state !== "error") {
+      // Already fetched (or on its way): just show it again.
+      this._render(true);
+      return;
+    }
     this._threads.set(key, { state: "loading" });
     this._render(true);
     try {
@@ -188,10 +193,21 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       : null;
     const cfg = this._config;
     const multi = sources.length > 1;
-    const rows = this._rows(sources);
-    const unread = rows.filter((r) => r.unread).length;
-    const head = cfg.title
-      ? `<div class="top"><h2>${fimEscape(cfg.title)}</h2>${unread ? `<span class="sub">${unread} ${unread === 1 ? "ulæst" : "ulæste"}</span>` : ""}</div>`
+    const all = this._rows(sources);
+    // Counted over every message, not only the ones shown, so it matches the sensors.
+    const unread = all.filter((r) => r.unread).length;
+    const rows = (this._unreadOnly ? all.filter((r) => r.unread) : all).slice(0, cfg.limit);
+    const filter = admin && sources.length && (unread || this._unreadOnly)
+      ? `<div class="filter" role="group" aria-label="Vis beskeder">
+          <button type="button" class="seg" data-filter="all" aria-pressed="${!this._unreadOnly}">Alle</button>
+          <button type="button" class="seg" data-filter="unread" aria-pressed="${this._unreadOnly}">Ulæste <span class="count">${unread}</span></button>
+        </div>`
+      : "";
+    const head = cfg.title || filter
+      ? `<div class="top">${cfg.title ? `<h2>${fimEscape(cfg.title)}</h2>` : "<span></span>"}${filter}</div>`
+      : "";
+    const note = this._unreadOnly && admin && sources.length
+      ? `<p class="note">Ulæst betyder ulæst på ForældreIntra. At åbne en besked her ændrer det ikke.</p>`
       : "";
 
     let body;
@@ -200,11 +216,11 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     } else if (!sources.length) {
       body = `<p class="empty">Ingen beskedsensorer fundet. Slå "Vis beskeder" til i ForældreIntra.</p>`;
     } else if (!rows.length) {
-      body = `<p class="empty">${cfg.unread_only ? "Ingen ulæste beskeder" : "Ingen beskeder"}</p>`;
+      body = `<p class="empty">${this._unreadOnly ? "Ingen ulæste beskeder" : "Ingen beskeder"}</p>`;
     } else {
       body = `<ul class="ledger">${rows.map((r) => this._renderRow(r, multi)).join("")}</ul>`;
     }
-    this.shadowRoot.innerHTML = `<style>${FIM_STYLE}</style><ha-card>${head}${body}</ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${FIM_STYLE}</style><ha-card>${head}${note}${body}</ha-card>`;
     if (focusKey) {
       const el = this.shadowRoot.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
       if (el) el.focus();
@@ -269,6 +285,17 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
   _onClick(ev) {
     const target = ev.target instanceof Element ? ev.target : null;
     if (!target || !this._hass) return;
+    const seg = target.closest("button.seg");
+    if (seg) {
+      const only = seg.dataset.filter === "unread";
+      if (only !== this._unreadOnly) {
+        this._unreadOnly = only;
+        this._render(true);
+        const again = this.shadowRoot.querySelector(`button.seg[data-filter="${seg.dataset.filter}"]`);
+        if (again) again.focus();
+      }
+      return;
+    }
     const head = target.closest("button.head");
     if (head) {
       const key = head.dataset.key;
@@ -364,7 +391,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
 const FIM_STYLE = `
   /* Hallmark · shape: app screen · genre: editorial · theme: brand (Home Assistant theme variables) · redesign: none, sibling of the family card
    * paper: the HA card background · accent: one per child, on its initial only · display: HA body face · body: HA body face
-   * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread
+   * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread, unread only
    * axes: ha/ha/per-child · posture: ledger · contrast: pass · v1.0.0 */
   /* Hallmark · note · :host is this card's :root (shadow DOM); html and body belong to the Home Assistant document */
   :host {
@@ -404,9 +431,19 @@ const FIM_STYLE = `
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .muted { color: var(--fim-muted); }
 
-  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; padding-bottom: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 4px 16px; flex-wrap: wrap; padding-bottom: 12px; }
   h2 { font-size: var(--fim-text-lg); font-weight: 500; line-height: 1.2; text-wrap: balance; }
-  .sub { color: var(--fim-muted); font-size: var(--fim-text-sm); font-variant-numeric: tabular-nums; }
+  .filter { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--fim-radius); background: var(--fim-paper-2); }
+  .seg {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; cursor: pointer;
+    border: 0; border-radius: 6px; background: transparent; color: var(--fim-muted);
+    font: inherit; font-size: var(--fim-text-sm); transition: background-color var(--fim-dur) ease-out, color var(--fim-dur) ease-out;
+  }
+  .seg:hover { color: var(--fim-ink); }
+  .seg[aria-pressed="true"] { background: var(--fim-paper); color: var(--fim-ink); font-weight: 600; box-shadow: 0 0 0 1px var(--fim-rule); }
+  .seg:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 1px; }
+  .count { font-variant-numeric: tabular-nums; }
+  .note { padding: 0 0 12px; color: var(--fim-muted); font-size: var(--fim-text-sm); max-width: 68ch; }
 
   .ledger { border-top: 1px solid var(--fim-rule); }
   .row { border-bottom: 1px solid var(--fim-rule); }
@@ -465,7 +502,7 @@ const FIM_STYLE = `
   .empty { padding: 16px 0 12px; color: var(--fim-muted); }
 
   @media (prefers-reduced-motion: reduce) {
-    .head, .chev, .file, .retry { transition: none; }
+    .head, .chev, .file, .retry, .seg { transition: none; }
     .file:active, .retry:active { transform: none; }
   }
 `;

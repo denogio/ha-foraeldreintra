@@ -61,6 +61,54 @@ def launch_browser(p):
         raise
 
 
+def check_messages_card(browser, base: str) -> list[str]:
+    """Click through the messages card: reopen a thread, unread count and the unread filter."""
+    problems: list[str] = []
+    context = browser.new_context(viewport={"width": 760, "height": 900}, locale="da-DK", timezone_id="Europe/Copenhagen")
+    page = context.new_page()
+    # limit=2 shows fewer messages than there are unread ones: the count must still cover all of them.
+    page.goto(f"{base}?theme=light&view=messages&limit=2")
+    page.wait_for_function("window.__ready === true")
+    card = page.locator("foraeldreintra-messages-card")
+
+    def rows() -> int:
+        return card.locator("li.row").count()
+
+    unread_button = card.locator('button.seg[data-filter="unread"]')
+    if unread_button.inner_text().split()[-1] != "3":
+        problems.append(f"messages: unread count {unread_button.inner_text()!r}, want 3 over all messages")
+    if rows() != 2:
+        problems.append(f"messages: {rows()} rows with limit 2")
+
+    first = card.locator("button.head").first
+    first.click()
+    page.wait_for_timeout(150)
+    first = card.locator("button.head").first
+    first.click()
+    page.wait_for_timeout(150)
+    if card.locator(".panel").count():
+        problems.append("messages: thread still open after closing it")
+    card.locator("button.head").first.click()
+    page.wait_for_timeout(150)
+    if card.locator(".panel .msg").count() == 0:
+        problems.append("messages: a closed thread does not open again")
+
+    unread_button.click()
+    page.wait_for_timeout(100)
+    if card.locator("li.row:not(.unread)").count() or rows() != 2:
+        problems.append("messages: the unread filter shows read messages")
+    if card.locator('button.seg[data-filter="unread"][aria-pressed="true"]').count() != 1:
+        problems.append("messages: the unread filter is not marked as pressed")
+    if "ulæst på ForældreIntra" not in (card.locator(".note").all_inner_texts() or [""])[0]:
+        problems.append("messages: no note on what unread means")
+    card.locator('button.seg[data-filter="all"]').click()
+    page.wait_for_timeout(100)
+    if card.locator("li.row:not(.unread)").count() == 0 or card.locator(".note").count():
+        problems.append("messages: Alle does not show read messages again")
+    context.close()
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="only assert no console errors and that children render")
@@ -131,6 +179,7 @@ def main() -> int:
                 if size > 1_500_000:
                     problems.append(f"{name}: {size} bytes exceeds 1.5 MB")
             context.close()
+        problems.extend(check_messages_card(browser, base))
         browser.close()
     server.shutdown()
 

@@ -147,13 +147,13 @@ Alle muligheder kan sættes i kortets editor. De vigtigste er `display_period`, 
 
 ### Beskedkort
 
-Skolens beskeder til alle børn i én liste, nyeste først. Tryk på en besked for at læse hele tråden og åbne bilag. En besked, der er sendt til flere af børnene, vises kun én gang med hvert barns forbogstav. Beskeden markeres ikke som læst på skolens side.
+Skolens beskeder til alle børn i én liste, nyeste først. Tryk på en besked for at læse hele tråden og åbne bilag. En besked, der er sendt til flere af børnene, vises kun én gang med hvert barns forbogstav. Øverst skifter **Alle** og **Ulæste** mellem alle beskeder og kun de ulæste. Ulæst betyder ulæst på ForældreIntra: beskeden markeres ikke som læst på skolens side, når du åbner den her.
 
 **Beskeder kan være følsomme.** Kortet viser dem kun for Home Assistant-administratorer, og tråde, bilag og `get_message` afviser andre brugere. Læg kortet på et dashboard med **Kun administrator** slået til, se [`beskeder.yaml`](docs/dashboards/beskeder.yaml), og ikke på en fælles vægskærm. Beskedsensorens antal og seneste emne kan alle brugere med adgang til Home Assistant stadig læse, for Home Assistant har ikke rettigheder pr. entitet.
 
 ```yaml
 type: custom:foraeldreintra-messages-card
-# valgfrit: title, children: [Anna], limit: 10, unread_only: true,
+# valgfrit: title, children: [Anna], limit: 10, unread_only: true (start på Ulæste),
 # entities: [sensor.foraeldreintra_anna_bogh_beskeder]
 ```
 
@@ -165,7 +165,7 @@ Tre færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt d
 
 - [`vaegskaerm.yaml`](docs/dashboards/vaegskaerm.yaml): familiekortet alene over hele skærmen. Til en tablet i køkkenet eller ved hoveddøren.
 - [`skole.yaml`](docs/dashboards/skole.yaml): familiekortet øverst og derunder ét barns lektier, skema og ugeplan, plus skolekalender og månedsplan. Ret entitets-id'erne til dine egne børn, og kopiér barnets sektion én gang pr. barn.
-- [`beskeder.yaml`](docs/dashboards/beskeder.yaml): beskedkortet og antal ulæste. Opret det med **Kun administrator** slået til.
+- [`beskeder.yaml`](docs/dashboards/beskeder.yaml): beskedkortet med alle og ulæste beskeder. Opret det med **Kun administrator** slået til.
 
 ## Tjenester
 
@@ -354,10 +354,10 @@ The homework card has a visual editor for all its options.
 
 ```yaml
 type: custom:foraeldreintra-messages-card
-# optional: title, children: [Anna], limit: 10, unread_only: true, entities: [...]
+# optional: title, children: [Anna], limit: 10, unread_only: true (start on Ulæste), entities: [...]
 ```
 
-The messages card lists the school's messages for all children, newest first. Tap one to read the whole thread and open attachments. A message sent to several of your children appears once. Nothing is marked as read at the school.
+The messages card lists the school's messages for all children, newest first. Tap one to read the whole thread and open attachments. A message sent to several of your children appears once. **Alle** and **Ulæste** at the top switch between all messages and only the unread ones. Unread means unread at ForældreIntra: nothing is marked as read at the school when you open it here.
 
 **Messages can be sensitive.** The card shows them to Home Assistant administrators only, and threads, attachments and `get_message` refuse other users. Put the card on a dashboard with **Admin only** turned on (see `beskeder.yaml`), not on a shared wall screen. The family card's `show_messages` is off by default and is also admin only. Any Home Assistant user can still read the messages sensor's count and latest subject, since Home Assistant has no per entity permissions.
 
