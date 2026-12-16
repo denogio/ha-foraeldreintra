@@ -2,6 +2,12 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.1.1
+
+### Rettet
+
+- **Beskedkortet** sorterer nu efter den dato, skolen viser, ligesom skolens egen liste. Før kunne en ældre tråd med et nyt svar ligge øverst med en ældre dato.
+
 ## 3.1.0
 
 ### Nyt
@@ -54,6 +60,12 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.1.1
+
+### Fixed
+
+- **The messages card** now sorts by the date the school shows, like the school's own list. An older thread with a new reply could appear on top with an older date.
 
 ## 3.1.0
 

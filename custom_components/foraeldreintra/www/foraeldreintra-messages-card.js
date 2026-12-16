@@ -8,7 +8,7 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.0.0";
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.0.1";
 
 const FIM_ACCENT_COUNT = 6;
 // Icons: Lucide (https://lucide.dev), lucide-static 1.92.0.
@@ -26,6 +26,21 @@ const fimEscape = (value) =>
 // Escape first, then turn plain web addresses into links.
 const fimLinkify = (text) =>
   fimEscape(text).replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)&]/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
+
+const FIM_MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+// The school lists threads by the date it shows, "13. dec." or a time such as "08:12" for today.
+// Turn that into a sortable number; the year is the latest one that is not in the future.
+const fimDateKey = (text, now = new Date()) => {
+  const t = String(text || "").trim().toLowerCase();
+  if (/^\d{1,2}[:.]\d{2}$/.test(t)) return now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  const m = /(\d{1,2})\.\s*([a-zæøå]{3})[a-zæøå]*\.?(?:\s+(\d{4}))?/.exec(t);
+  if (!m) return 0;
+  const month = FIM_MONTHS.indexOf(m[2]);
+  if (month < 0) return 0;
+  let year = m[3] ? Number(m[3]) : now.getFullYear();
+  if (!m[3] && (month > now.getMonth() || (month === now.getMonth() && Number(m[1]) > now.getDate()))) year -= 1;
+  return year * 10000 + (month + 1) * 100 + Number(m[1]);
+};
 
 class ForaeldreIntraMessagesCard extends HTMLElement {
   constructor() {
@@ -117,13 +132,14 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
           conv: c,
           children: [src],
           unread: !!c.is_unread,
+          day: fimDateKey(c.date_text),
           order: Number(c.latest_message_id) || 0,
         });
       }
     }
     let list = [...rows.values()];
     if (this._config.unread_only) list = list.filter((r) => r.unread);
-    list.sort((a, b) => b.order - a.order);
+    list.sort((a, b) => b.day - a.day || b.order - a.order);
     return list.slice(0, this._config.limit);
   }
 
