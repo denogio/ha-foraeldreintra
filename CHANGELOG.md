@@ -2,6 +2,12 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.2.2
+
+### Rettet
+
+- **Gamle månedsplaner vises ikke længere.** Kun planer for denne måned og frem kommer med. Før blev den nyeste plan vist, når der ikke var en aktuel, også selvom den var fra foråret.
+
 ## 3.2.1
 
 ### Rettet
@@ -75,6 +81,12 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.2.2
+
+### Fixed
+
+- **Old monthly plans are no longer shown.** Only plans for this month and later are included. Before, the newest plan was shown when there was no current one, even if it was from last spring.
 
 ## 3.2.1
 

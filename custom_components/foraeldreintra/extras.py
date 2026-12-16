@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import hashlib
 import logging
 from typing import Any
@@ -44,6 +44,20 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def select_plan_refs(refs: list[MonthlyPlanRef], today: date) -> list[MonthlyPlanRef]:
+    """Monthly plans worth showing: this month and later.
+
+    An old plan (the school often leaves last spring's plan as the newest)
+    is never shown. A plan without a known month is kept only when no plan
+    has a month at all, since its age cannot be judged.
+    """
+    current = (today.year, today.month)
+    dated = [r for r in refs if r.year and r.month]
+    if dated:
+        return [r for r in dated if (r.year, r.month) >= current]
+    return refs[:1]
 
 
 @dataclass
@@ -239,12 +253,8 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return [e.to_dict() for e in events]
 
     async def _monthly_plans(self, child: Child) -> list[dict[str, Any]]:
-        today = dt_util.now().date()
         refs = await self.client.lib.monthly_plans(child.to_lib())
-        current = (today.year, today.month)
-        wanted = [r for r in refs if r.year and r.month and (r.year, r.month) >= current]
-        if not wanted and refs:
-            wanted = refs[:1]
+        wanted = select_plan_refs(refs, dt_util.now().date())
         result: list[dict[str, Any]] = []
         for ref in wanted:
             entry = await self._plan_entry(ref)
