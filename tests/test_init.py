@@ -331,7 +331,7 @@ async def test_cards_are_loaded_automatically(hass, enable_integration, school, 
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
-    assert any("foraeldreintra-family-card.js?v=3.2.0" in u for u in urls)
+    assert any("foraeldreintra-family-card.js?v=3.2.1" in u for u in urls)
     client_files = {u.split("?")[0].rsplit("/", 1)[-1] for u in urls}
     assert {"foraeldreintra-homework-card.js", "foraeldreintra-messages-card.js", "foraeldreintra-homework-card-editor.js"} <= client_files
 

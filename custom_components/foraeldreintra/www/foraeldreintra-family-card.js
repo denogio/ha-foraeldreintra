@@ -8,7 +8,7 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_FAMILY_CARD_VERSION = "1.2.0";
+const FORAELDREINTRA_FAMILY_CARD_VERSION = "1.2.1";
 
 const FIC_WEEKDAYS = ["Søndag", "Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag"];
 const FIC_WEEKDAYS_SHORT = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
@@ -17,6 +17,13 @@ const FIC_MONTHS = [
   "juli", "august", "september", "oktober", "november", "december",
 ];
 const FIC_ACCENT_COUNT = 6;
+// Monthly plan PDFs open through HA's signed paths (auth/sign_path): a short
+// lived URL that needs no session header, so a plain link works in a browser,
+// the companion apps and kiosk mode alike. Links are signed ahead of the tap
+// and re-signed well before they expire.
+const FIC_SIGN_SECONDS = 3600;
+const FIC_SIGN_REFRESH_MS = (FIC_SIGN_SECONDS - 600) * 1000;
+const FIC_SIGN_RETRY_MS = 60000;
 // Icons: Lucide (https://lucide.dev), lucide-static 1.92.0.
 const FIC_ICONS = {
   event: '<path d="M8 2v3"/> <path d="M16 2v3"/> <rect x="3" y="3" width="18" height="18" rx="2"/> <path d="M3 9h18"/>', // calendar
@@ -76,6 +83,9 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
     this._failed = new Set();
     this._resizeObserver = null;
     this._model = null;
+    this._signed = new Map();
+    this._signing = new Map();
+    this._signFailedAt = new Map();
     this._onClick = this._onClick.bind(this);
     this.shadowRoot.addEventListener("click", this._onClick);
   }
@@ -555,7 +565,9 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
           seen.add(pdf.pdf_path);
           const title = pdf.title || pdf.kind || "Månedsplan";
           const who = rows.length > 1 ? ` <span class="muted">(${ficEscape(r.child.firstName)})</span>` : "";
-          links.push(`<li><button type="button" class="pdf" data-pdf="${ficEscape(pdf.pdf_path)}">${ficIcon("pdf")}<span>${ficEscape(title)}${who}</span></button></li>`);
+          const href = this._signedHref(pdf.pdf_path);
+          const attrs = href ? `href="${ficEscape(href)}" data-signed="true"` : `href="${ficEscape(this._url(pdf.pdf_path))}"`;
+          links.push(`<li><a class="pdf" ${attrs} target="_blank" rel="noopener" data-pdf="${ficEscape(pdf.pdf_path)}">${ficIcon("pdf")}<span>${ficEscape(title)}${who}</span></a></li>`);
         }
       }
       if (links.length) parts.push(`<div class="foot-block"><h3 class="foot-head">Månedsplaner</h3><ul class="pdfs">${links.join("")}</ul></div>`);
@@ -596,29 +608,57 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
         });
       return;
     }
-    const pdf = target.closest("button.pdf");
-    if (pdf && this._hass) this._openPdf(pdf.dataset.pdf);
+    const pdf = target.closest("a.pdf");
+    // A signed link opens by itself. Not signed yet (first render, or HA was
+    // slow): sign now and open, so the tap is never lost.
+    if (pdf && pdf.dataset.signed !== "true" && this._canSign()) {
+      ev.preventDefault();
+      this._sign(pdf.dataset.pdf).then((url) => {
+        if (url) window.open(url, "_blank", "noopener");
+      });
+    }
   }
 
-  async _openPdf(path) {
-    const hass = this._hass;
-    const url = typeof hass.hassUrl === "function" ? hass.hassUrl(path) : path;
-    if (typeof hass.fetchWithAuth !== "function") {
-      window.open(url, "_blank", "noopener");
-      return;
-    }
-    const win = window.open("", "_blank");
-    try {
-      const response = await hass.fetchWithAuth(url);
-      if (!response.ok) throw new Error(String(response.status));
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      if (win) win.location.href = blobUrl;
-      else window.open(blobUrl, "_blank");
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-    } catch (_err) {
-      if (win) win.close();
-    }
+  /* ---------- signed links ---------- */
+
+  _url(path) {
+    return this._hass && typeof this._hass.hassUrl === "function" ? this._hass.hassUrl(path) : path;
+  }
+
+  _canSign() {
+    return !!(this._hass && typeof this._hass.callWS === "function");
+  }
+
+  /** The signed URL for a path when one is fresh; starts signing otherwise. */
+  _signedHref(path) {
+    if (!this._canSign()) return null;
+    const hit = this._signed.get(path);
+    const age = hit ? Date.now() - hit.at : Infinity;
+    const failedAt = this._signFailedAt.get(path) || 0;
+    if (age > FIC_SIGN_REFRESH_MS && Date.now() - failedAt > FIC_SIGN_RETRY_MS) this._sign(path);
+    return age < FIC_SIGN_SECONDS * 1000 - 60000 ? hit.url : null;
+  }
+
+  /** Sign one path; concurrent calls for the same path share one request. */
+  _sign(path) {
+    const running = this._signing.get(path);
+    if (running) return running;
+    const promise = Promise.resolve(this._hass.callWS({ type: "auth/sign_path", path, expires: FIC_SIGN_SECONDS }))
+      .then((res) => {
+        if (!res || typeof res.path !== "string") throw new Error("no signed path");
+        const url = this._url(res.path);
+        this._signed.set(path, { url, at: Date.now() });
+        this._signFailedAt.delete(path);
+        this._render();
+        return url;
+      })
+      .catch(() => {
+        this._signFailedAt.set(path, Date.now());
+        return null;
+      })
+      .finally(() => this._signing.delete(path));
+    this._signing.set(path, promise);
+    return promise;
   }
 }
 
@@ -752,7 +792,7 @@ const FIC_STYLE = `
   .pdf {
     display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; cursor: pointer;
     border: 1px solid var(--fic-rule); border-radius: var(--fic-radius); background: transparent;
-    color: var(--fic-ink); font: inherit; font-size: var(--fic-text-sm);
+    color: var(--fic-ink); font: inherit; font-size: var(--fic-text-sm); text-decoration: none;
     transition: background-color var(--fic-dur) ease-out, transform var(--fic-dur) ease-out;
   }
   .pdf .icon { width: 16px; height: 16px; color: var(--fic-muted); }

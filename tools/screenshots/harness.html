@@ -88,6 +88,10 @@
       states, entities, devices, user: { name: "Demo", is_admin: true },
       hassUrl: (p) => new URL(p || "", location.origin).toString(),
       fetchWithAuth: async () => new Response(new Blob(["%PDF-1.1\n%%EOF"], { type: "application/pdf" })),
+      callWS: async (msg) => {
+        if (msg.type !== "auth/sign_path") throw new Error("unsupported " + msg.type);
+        return { path: `${msg.path}?authSig=demo` };
+      },
       callApi: async (method, path) => {
         const thread = threads["/api/" + path];
         if (method === "GET" && thread) return JSON.parse(JSON.stringify(thread));

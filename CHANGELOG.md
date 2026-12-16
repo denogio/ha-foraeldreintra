@@ -2,6 +2,13 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.2.1
+
+### Rettet
+
+- **Månedsplanerne på familiekortet kan åbnes igen**, også i Home Assistant-appen og i kioskvisning. Knapperne er nu almindelige links med en kortlivet, signeret adresse fra Home Assistant, så PDF'en åbner uden at appen skal sende login med. Før skete der intet ved et tryk i appen.
+- **Bilag på beskedkortet** åbner på samme måde.
+
 ## 3.2.0
 
 ### Ændret
@@ -68,6 +75,13 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.2.1
+
+### Fixed
+
+- **Monthly plans on the family card open again**, also in the Home Assistant companion app and in kiosk mode. The buttons are now plain links with a short lived, signed address from Home Assistant, so the PDF opens without the app having to send a login. Before, a tap in the app did nothing.
+- **Attachments on the messages card** open the same way.
 
 ## 3.2.0
 

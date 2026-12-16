@@ -101,6 +101,16 @@ def main() -> int:
                 if "one-child" in name and ("Anna" in text or "Jonas" in text):
                     problems.append(f"{name}: filtered children still rendered")
 
+            if name.startswith("family"):
+                hrefs = host.evaluate(
+                    "el => [...el.shadowRoot.querySelectorAll('a.pdf')].map(a => [a.dataset.signed, a.getAttribute('href')])"
+                )
+                if not hrefs and "one-child" not in name:
+                    problems.append(f"{name}: no monthly plan links")
+                for signed, href in hrefs:
+                    if signed != "true" or "authSig=" not in (href or ""):
+                        problems.append(f"{name}: monthly plan link not signed: {href}")
+
             if name.startswith("messages"):
                 for needed in ("Pakkeliste til lejrskolen", "sovepose", "Pakkeliste.pdf"):
                     if needed not in text:

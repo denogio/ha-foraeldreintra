@@ -8,9 +8,15 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.1.0";
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.1.1";
 
 const FIM_ACCENT_COUNT = 6;
+// Attachments open through HA's signed paths (auth/sign_path): a short lived
+// URL that needs no session header, so a plain link works in a browser, the
+// companion apps and kiosk mode alike. Signed when the thread is shown.
+const FIM_SIGN_SECONDS = 3600;
+const FIM_SIGN_REFRESH_MS = (FIM_SIGN_SECONDS - 600) * 1000;
+const FIM_SIGN_RETRY_MS = 60000;
 // Icons: Lucide (https://lucide.dev), lucide-static 1.92.0.
 const FIM_ICONS = {
   clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>', // paperclip
@@ -51,6 +57,9 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     this._signature = "";
     this._open = new Set();
     this._threads = new Map(); // cache key -> { state: "loading" | "ok" | "error", data }
+    this._signed = new Map(); // attachment path -> { url, at }
+    this._signing = new Map();
+    this._signFailedAt = new Map();
     this._onClick = this._onClick.bind(this);
     this.shadowRoot.addEventListener("click", this._onClick);
   }
@@ -240,7 +249,11 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       .map((m) => {
         const when = m.sent_text ? `<span class="muted">${fimEscape(m.sent_text)}</span>` : "";
         const files = (m.attachments || [])
-          .map((a) => `<li><button type="button" class="file" data-file="${fimEscape(a.path)}" data-name="${fimEscape(a.title)}">${fimIcon("file")}<span>${fimEscape(a.title)}</span></button></li>`)
+          .map((a) => {
+            const href = this._signedHref(a.path);
+            const attrs = href ? `href="${fimEscape(href)}" data-signed="true"` : `href="${fimEscape(this._url(a.path))}"`;
+            return `<li><a class="file" ${attrs} target="_blank" rel="noopener" data-file="${fimEscape(a.path)}">${fimIcon("file")}<span>${fimEscape(a.title)}</span></a></li>`;
+          })
           .join("");
         return `<article class="msg">
           <header class="msg-head"><span class="from">${fimEscape(m.sender || "")}</span>${when}</header>
@@ -276,8 +289,15 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       if (conv) this._loadThread(conv);
       return;
     }
-    const file = target.closest("button.file");
-    if (file) this._openFile(file.dataset.file, file.dataset.name);
+    const file = target.closest("a.file");
+    // A signed link opens by itself. Not signed yet: sign now and open, so
+    // the tap is never lost.
+    if (file && file.dataset.signed !== "true" && this._canSign()) {
+      ev.preventDefault();
+      this._sign(file.dataset.file).then((url) => {
+        if (url) window.open(url, "_blank", "noopener");
+      });
+    }
   }
 
   _findConv(key) {
@@ -298,34 +318,46 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     return null;
   }
 
-  async _openFile(path, name) {
-    const hass = this._hass;
-    const url = typeof hass.hassUrl === "function" ? hass.hassUrl(path) : path;
-    if (typeof hass.fetchWithAuth !== "function") {
-      window.open(url, "_blank", "noopener");
-      return;
-    }
-    try {
-      const response = await hass.fetchWithAuth(url);
-      if (!response.ok) throw new Error(String(response.status));
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const inline = (response.headers.get("Content-Disposition") || "").startsWith("inline");
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      if (inline) {
-        a.target = "_blank";
-        a.rel = "noopener";
-      } else {
-        a.download = name || "bilag";
-      }
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-    } catch (_err) {
-      /* the button stays; the user can try again */
-    }
+  /* ---------- signed links ---------- */
+
+  _url(path) {
+    return this._hass && typeof this._hass.hassUrl === "function" ? this._hass.hassUrl(path) : path;
+  }
+
+  _canSign() {
+    return !!(this._hass && typeof this._hass.callWS === "function");
+  }
+
+  /** The signed URL for a path when one is fresh; starts signing otherwise. */
+  _signedHref(path) {
+    if (!this._canSign()) return null;
+    const hit = this._signed.get(path);
+    const age = hit ? Date.now() - hit.at : Infinity;
+    const failedAt = this._signFailedAt.get(path) || 0;
+    if (age > FIM_SIGN_REFRESH_MS && Date.now() - failedAt > FIM_SIGN_RETRY_MS) this._sign(path);
+    return age < FIM_SIGN_SECONDS * 1000 - 60000 ? hit.url : null;
+  }
+
+  /** Sign one path; concurrent calls for the same path share one request. */
+  _sign(path) {
+    const running = this._signing.get(path);
+    if (running) return running;
+    const promise = Promise.resolve(this._hass.callWS({ type: "auth/sign_path", path, expires: FIM_SIGN_SECONDS }))
+      .then((res) => {
+        if (!res || typeof res.path !== "string") throw new Error("no signed path");
+        const url = this._url(res.path);
+        this._signed.set(path, { url, at: Date.now() });
+        this._signFailedAt.delete(path);
+        this._render(true);
+        return url;
+      })
+      .catch(() => {
+        this._signFailedAt.set(path, Date.now());
+        return null;
+      })
+      .finally(() => this._signing.delete(path));
+    this._signing.set(path, promise);
+    return promise;
   }
 }
 
@@ -424,6 +456,7 @@ const FIM_STYLE = `
     transition: background-color var(--fim-dur) ease-out, transform var(--fim-dur) ease-out;
   }
   .retry { align-self: flex-start; }
+  .file { text-decoration: none; }
   .file .icon { width: 16px; height: 16px; color: var(--fim-muted); }
   .file:hover, .retry:hover { background: var(--fim-paper-2); }
   .file:active, .retry:active { transform: translateY(1px); }
