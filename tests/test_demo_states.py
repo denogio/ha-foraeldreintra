@@ -66,6 +66,17 @@ async def test_demo_states(hass: HomeAssistant, enable_integration, freezer) -> 
                 for e in events
             ]
     assert states["sensor.foraeldreintra_lars_bogh_beskeder"]["state"] == "1"
+
+    # Opened threads, as the messages card fetches them.
+    extras = hass.data[DOMAIN][entry.entry_id].extras
+    for entity_id, value in states.items():
+        for conv in value["attributes"].get("conversations") or []:
+            thread = await extras.async_get_thread(conv["child_id"], conv["thread_id"])
+            value.setdefault("threads", {})[conv["thread_path"]] = thread
+    lars = states["sensor.foraeldreintra_lars_bogh_beskeder"]["threads"]
+    packing = next(t for t in lars.values() if t["subject"] == "Pakkeliste til lejrskolen")
+    assert [m["sender"] for m in packing["messages"]] == ["Mette Madsen", "Mette Madsen"]
+    assert packing["messages"][0]["attachments"][0]["title"] == "Pakkeliste.pdf"
     assert any(
         e["summary"] == "Lejrskole til Bornholm"
         for e in states["calendar.foraeldreintra_lars_bogh_skolekalender"]["events"]

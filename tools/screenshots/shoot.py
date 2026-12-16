@@ -26,6 +26,8 @@ SHOTS = [
     ("family-mobile-light.png", "theme=light&view=family", (390, 844)),
     ("family-one-child-dark.png", "theme=dark&view=family&children=" + quote("Lars Bøgh"), (1100, 900)),
     ("homework-light.png", "theme=light&view=homework", (1100, 900)),
+    ("messages-light.png", "theme=light&view=messages&open=" + quote("Pakkeliste til lejrskolen"), (760, 900)),
+    ("messages-dark.png", "theme=dark&view=messages&open=" + quote("Pakkeliste til lejrskolen"), (760, 900)),
 ]
 
 
@@ -98,6 +100,11 @@ def main() -> int:
                         problems.append(f"{name}: child {first} not rendered")
                 if "one-child" in name and ("Anna" in text or "Jonas" in text):
                     problems.append(f"{name}: filtered children still rendered")
+
+            if name.startswith("messages"):
+                for needed in ("Pakkeliste til lejrskolen", "sovepose", "Pakkeliste.pdf"):
+                    if needed not in text:
+                        problems.append(f"{name}: {needed!r} not rendered")
 
             if not args.check:
                 box = host.bounding_box()

@@ -94,6 +94,8 @@ def collect_extras(data: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]
                     "dato": c.get("date_text"),
                     "uddrag": c.get("preview"),
                     "har_bilag": c.get("has_attachments"),
+                    "thread_id": c.get("thread_id"),
+                    "thread_path": c.get("thread_path"),
                 })
         if data.get("messages"):
             out["new_message"] = messages

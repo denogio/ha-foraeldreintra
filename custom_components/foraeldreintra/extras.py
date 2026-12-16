@@ -7,6 +7,7 @@ data of the failing area is kept.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import hashlib
@@ -15,9 +16,12 @@ from typing import Any
 
 from foraeldreintra import (
     AuthenticationError,
+    Conversation,
     ForaeldreIntraError,
     InvalidCredentialsError,
     LayoutError,
+    Link,
+    Message,
     MonthlyPlan,
     MonthlyPlanRef,
 )
@@ -57,6 +61,20 @@ def pdf_path(entry_id: str, key: str) -> str:
     return f"/api/{DOMAIN}/{entry_id}/pdf/{key}"
 
 
+def thread_path(entry_id: str, child_id: str, thread_id: str) -> str:
+    return f"/api/{DOMAIN}/{entry_id}/messages/{child_id}/{thread_id}"
+
+
+def attachment_path(entry_id: str, key: str) -> str:
+    return f"/api/{DOMAIN}/{entry_id}/attachment/{key}"
+
+
+# Opened threads are kept in memory, keyed by their newest message, so a
+# thread is only fetched again when somebody has replied in it.
+THREAD_CACHE_SIZE = 60
+ATTACHMENT_LINKS_SIZE = 300
+
+
 class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Messages, school calendar and monthly plans per child."""
 
@@ -72,6 +90,8 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.children = children
         self.pdfs: dict[str, StoredPdf] = {}
         self._plans: dict[str, MonthlyPlan] = {}
+        self._threads: OrderedDict[tuple[str, str, int], dict[str, Any]] = OrderedDict()
+        self.attachments: OrderedDict[str, Link] = OrderedDict()
         super().__init__(
             hass,
             _LOGGER,
@@ -126,9 +146,90 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _messages(self, child: Child) -> list[dict[str, Any]]:
         conversations = await self.client.lib.conversations(child.to_lib())
         return [
-            {**c.to_dict(), "child": child.name}
+            {
+                **c.to_dict(),
+                "child": child.name,
+                "child_id": child.id,
+                "thread_path": thread_path(self.entry.entry_id, child.id, c.thread_id),
+            }
             for c in conversations[:DEFAULT_MESSAGES_LIMIT]
         ]
+
+    # ------------------------------------------------------------------ threads
+
+    def _conversation(self, child: Child, thread_id: str) -> dict[str, Any] | None:
+        conversations = ((self.data or {}).get("messages") or {}).get(child.name) or []
+        return next((c for c in conversations if str(c.get("thread_id")) == thread_id), None)
+
+    async def async_get_thread(self, child_id: str, thread_id: str) -> dict[str, Any] | None:
+        """Return all messages in one of the listed threads, or None if it is not listed.
+
+        Only threads that are in the child's message list can be opened. Opening
+        a thread does not mark it as read on the school's site.
+        """
+        child = next((c for c in self.children if c.id == child_id), None)
+        if child is None:
+            return None
+        conv = self._conversation(child, thread_id)
+        if conv is None:
+            return None
+        latest = int(conv.get("latest_message_id") or 0)
+        cache_key = (child.id, thread_id, latest)
+        if (cached := self._threads.get(cache_key)) is not None:
+            self._threads.move_to_end(cache_key)
+            return cached
+        messages = await self.client.lib.thread(
+            child.to_lib(),
+            Conversation(
+                thread_id=thread_id,
+                subject=str(conv.get("subject") or ""),
+                latest_message_id=latest,
+                date_text=str(conv.get("date_text") or ""),
+                sender=str(conv.get("sender") or ""),
+            ),
+        )
+        result = {
+            "thread_id": thread_id,
+            "child": child.name,
+            "child_id": child.id,
+            "subject": conv.get("subject"),
+            "is_unread": bool(conv.get("is_unread")),
+            "messages": [self._message_dict(m) for m in messages],
+        }
+        self._threads[cache_key] = result
+        while len(self._threads) > THREAD_CACHE_SIZE:
+            self._threads.popitem(last=False)
+        return result
+
+    async def async_find_thread(self, thread_id: str) -> dict[str, Any] | None:
+        """Like async_get_thread, for whichever child has the thread."""
+        for child in self.children:
+            if self._conversation(child, thread_id) is not None:
+                return await self.async_get_thread(child.id, thread_id)
+        return None
+
+    def _message_dict(self, message: Message) -> dict[str, Any]:
+        attachments = []
+        for link in message.attachments:
+            key = pdf_key(link.url)
+            self.attachments[key] = link
+            self.attachments.move_to_end(key)
+            attachments.append(
+                {"title": link.title, "path": attachment_path(self.entry.entry_id, key)}
+            )
+        while len(self.attachments) > ATTACHMENT_LINKS_SIZE:
+            self.attachments.popitem(last=False)
+        return {
+            "id": message.id,
+            "subject": message.subject,
+            "sender": message.sender,
+            "sent": message.sent_at.isoformat() if message.sent_at else None,
+            "sent_text": message.sent_text,
+            "text": message.body_text,
+            "html": message.body_html,
+            "recipients": list(message.recipients),
+            "attachments": attachments,
+        }
 
     async def _school_events(self, child: Child) -> list[dict[str, Any]]:
         today = dt_util.now().date()

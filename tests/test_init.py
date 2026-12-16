@@ -15,6 +15,7 @@ from foraeldreintra import (
     Lesson,
     LessonPlan,
     Link,
+    Message,
     MonthlyPlan,
     MonthlyPlanDay,
     MonthlyPlanRef,
@@ -27,6 +28,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from homeassistant.config_entries import ConfigEntryState, SOURCE_REAUTH
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -51,6 +53,8 @@ class FakeSchool:
             "101": [self._conv("1", "Juleklip", "Lise Lærer", unread=True)],
             "102": [self._conv("2", "Månedsplan januar", "SFO", attachments=True)],
         }
+        self.thread_calls = 0
+        self.downloads: list[str] = []
         FakeSchool.instances.append(self)
 
     @staticmethod
@@ -134,7 +138,25 @@ class FakeSchool:
             )
         ]
 
+    async def thread(self, child, conversation):
+        self.thread_calls += 1
+        return [
+            Message(
+                id=conversation.latest_message_id, thread_id=conversation.thread_id,
+                subject=conversation.subject, sender="Lise Lærer",
+                sent_text="Mandag, 14. dec. 2026 11:25",
+                sent_at=datetime(2026, 12, 14, 11, 25, tzinfo=TZ),
+                body_html="<p>Hej forældre</p>", body_text="Hej forældre",
+                attachments=[
+                    Link("pakkeliste.pdf", "https://demo.m.skoleintra.dk/file/messageattach/7/pakkeliste.pdf"),
+                    Link("side.html", "https://demo.m.skoleintra.dk/file/messageattach/8/side.html"),
+                ],
+                recipients=["1A"],
+            )
+        ]
+
     async def download(self, attachment):
+        self.downloads.append(attachment.url)
         return b"%PDF-1.4 fake"
 
 
@@ -309,6 +331,63 @@ async def test_cards_are_loaded_automatically(hass, enable_integration, school, 
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
-    assert any("foraeldreintra-family-card.js?v=3.0.0" in u for u in urls)
+    assert any("foraeldreintra-family-card.js?v=3.1.0" in u for u in urls)
     client_files = {u.split("?")[0].rsplit("/", 1)[-1] for u in urls}
-    assert {"foraeldreintra-homework-card.js", "foraeldreintra-homework-card-editor.js"} <= client_files
+    assert {"foraeldreintra-homework-card.js", "foraeldreintra-messages-card.js", "foraeldreintra-homework-card-editor.js"} <= client_files
+
+
+async def test_message_thread_view_and_attachments(
+    hass, enable_integration, school, entry, hass_client, hass_client_no_auth
+):
+    await _setup(hass, entry)
+    conv = hass.states.get("sensor.foraeldreintra_anna_bogh_beskeder").attributes["conversations"][0]
+    path = conv["thread_path"]
+    assert path == f"/api/foraeldreintra/{entry.entry_id}/messages/101/1"
+
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.get(path)).status == 401
+
+    client = await hass_client()
+    resp = await client.get(path)
+    assert resp.status == 200
+    thread = await resp.json()
+    assert thread["subject"] == "Juleklip"
+    message = thread["messages"][0]
+    assert message["text"] == "Hej forældre"
+    assert message["sender"] == "Lise Lærer"
+    assert message["sent"].startswith("2026-12-14T11:25")
+
+    # A second read comes from the cache.
+    assert (await client.get(path)).status == 200
+    assert school.instances[-1].thread_calls == 1
+
+    pdf, html = message["attachments"]
+    resp = await client.get(pdf["path"])
+    assert resp.status == 200
+    assert resp.headers["Content-Type"] == "application/pdf"
+    assert resp.headers["Content-Disposition"].startswith("inline")
+    # Anything a browser could run is only offered as a download.
+    resp = await client.get(html["path"])
+    assert resp.headers["Content-Type"] == "application/octet-stream"
+    assert resp.headers["Content-Disposition"].startswith("attachment")
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+
+    # Only listed threads and known attachments can be fetched.
+    assert (await client.get(f"/api/foraeldreintra/{entry.entry_id}/messages/101/999")).status == 404
+    assert (await client.get(f"/api/foraeldreintra/{entry.entry_id}/messages/102/1")).status == 404
+    assert (await client.get(f"/api/foraeldreintra/{entry.entry_id}/attachment/nope")).status == 404
+    assert (await anonymous.get(pdf["path"])).status == 401
+
+
+async def test_get_message_service(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    result = await hass.services.async_call(
+        DOMAIN, "get_message", {"thread_id": "2"}, blocking=True, return_response=True
+    )
+    assert result["child"] == "Jonas Bøgh"
+    assert result["messages"][0]["text"] == "Hej forældre"
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "get_message", {"thread_id": "999"}, blocking=True, return_response=True
+        )

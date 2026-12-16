@@ -18,6 +18,7 @@ from foraeldreintra import (
     Lesson,
     LessonPlan,
     Link,
+    Message,
     MonthlyPlan,
     MonthlyPlanDay,
     MonthlyPlanRef,
@@ -36,6 +37,28 @@ ANNA = Child(id="101", slug="Anna_B%C3%B8gh", class_name="1A")
 JONAS = Child(id="102", slug="Jonas_B%C3%B8gh", class_name="4B")
 LARS = Child(id="103", slug="Lars_B%C3%B8gh", class_name="6A")
 CHILDREN = [ANNA, JONAS, LARS]
+
+
+# thread id -> messages (sender, (day, hour, minute), text, attachment names), oldest first.
+DEMO_THREADS: dict[str, list[tuple[str, tuple[int, int, int], str, list[str]]]] = {
+    "11": [("Lise Lærer", (14, 11, 25),
+            "Kære forældre\n\nPå fredag klipper vi julepynt i 1A. Giv gerne jeres barn en kop med "
+            "til gløgg og æbleskiver.\n\nGlædelig jul\nLise", [])],
+    "12": [("Skolens kontor", (11, 9, 0),
+            "Vi holder forældremøde for indskolingen tirsdag den 12. januar kl. 19.00 i salen.\n\n"
+            "Tilmelding på https://demo.m.skoleintra.dk/tilmelding", [])],
+    "21": [("SFO", (15, 8, 10), "Hermed januarplanen for SFO. Husk tøj til udeleg hver dag.",
+            ["SFO-januar.pdf"])],
+    "22": [("Per Pedersen", (10, 14, 5),
+            "Svømning i 4B flyttes fra onsdag til torsdag i uge 2. Husk badetøj og håndklæde.", [])],
+    "31": [("Mette Madsen", (14, 16, 40),
+            "Kære forældre i 6A\n\nSe den vedhæftede pakkeliste til lejrskolen på Bornholm. "
+            "Vi mødes ved skolen kl. 7.30.", ["Pakkeliste.pdf"]),
+           ("Mette Madsen", (15, 7, 55),
+            "Husk også sovepose og madpakke til første dag.", [])],
+    "32": [("Ulla Ulriksen", (9, 12, 0),
+            "6A har tysk prøve fredag i uge 3. Øv gloserne fra kapitel 4.", [])],
+}
 
 
 WEEKDAY_NAMES = ["Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag", "Søndag"]
@@ -153,9 +176,24 @@ class DemoSchool:
         return [
             Conversation(thread_id=t, subject=s, latest_message_id=int(t) * 10,
                          date_text="15. dec.", sender=sender, is_unread=unread,
-                         has_attachments=att, preview=preview)
+                         has_attachments=att, preview=preview,
+                         messages_count=len(DEMO_THREADS.get(t, [])) or 1)
             for t, s, sender, unread, att, preview in rows
         ]
+
+    async def thread(self, child: Child, conversation: Conversation) -> list[Message]:
+        out = []
+        for i, (sender, when, text, files) in enumerate(DEMO_THREADS[conversation.thread_id]):
+            sent = datetime(2026, 12, when[0], when[1], when[2], tzinfo=TZ)
+            out.append(Message(
+                id=conversation.latest_message_id - i, thread_id=conversation.thread_id,
+                subject=conversation.subject, sender=sender,
+                sent_text=f"{WEEKDAY_NAMES[sent.weekday()]}, {sent.day}. dec. 2026 {sent:%H:%M}",
+                sent_at=sent, body_html="<p>" + text.replace("\n", "<br>") + "</p>", body_text=text,
+                attachments=[Link(f, f"{BASE}/file/messageattach/{conversation.thread_id}{i}/{f}") for f in files],
+                recipients=[child.class_name or ""],
+            ))
+        return out
 
     async def calendar_events(self, child: Child, start: datetime, end: datetime):
         def allday(offset: int, title: str, eid: str) -> CalendarEvent:

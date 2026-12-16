@@ -23,7 +23,7 @@ from .coordinator import ForaldreIntraCoordinator
 from .decoding import _decode_child_name
 from .extras import ForaldreIntraExtrasCoordinator
 from .homework_status import HomeworkStatusStore
-from .http import MonthlyPlanPdfView
+from .http import AttachmentView, MessageThreadView, MonthlyPlanPdfView
 from .services import async_register_services, async_unregister_services
 from .tracker import NewItemTracker, collect_extras, collect_main
 
@@ -33,6 +33,7 @@ CARD_FILES = (
     "foraeldreintra-family-card.js",
     "foraeldreintra-homework-card.js",
     "foraeldreintra-homework-card-editor.js",
+    "foraeldreintra-messages-card.js",
 )
 
 
@@ -50,6 +51,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         ]
     )
     hass.http.register_view(MonthlyPlanPdfView(hass))
+    hass.http.register_view(MessageThreadView(hass))
+    hass.http.register_view(AttachmentView(hass))
 
     # Load the cards automatically, no Lovelace resource needed. The version
     # query busts browser caches on upgrade; the files guard against being

@@ -2,6 +2,17 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.1.0
+
+### Nyt
+
+- **Beskedkort** (`custom:foraeldreintra-messages-card`): alle børnenes beskeder i én liste. Tryk på en besked for at læse hele tråden og åbne bilag. En besked til flere af børnene vises én gang.
+- **Tjenesten `foraeldreintra.get_message`** returnerer en hel beskedtråd med tekst, afsender, tidspunkt og bilag, til automatiseringer og scripts.
+- **Beskedtråde og bilag** hentes bag Home Assistants login på `/api/foraeldreintra/{entry_id}/messages/…` og `/attachment/…`. Kun PDF, billeder og ren tekst vises direkte i browseren.
+- **`thread_id` og `thread_path`** på hver samtale i beskedsensoren og i hændelsen `new_message`.
+
+Beskeder markeres stadig aldrig som læst på skolens side.
+
 ## 3.0.0
 
 En ny major-version, der bygger på Python-biblioteket [`foraeldreintra`](https://github.com/denogio/foraeldreintra).
@@ -43,6 +54,17 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.1.0
+
+### Added
+
+- **Messages card** (`custom:foraeldreintra-messages-card`): every child's messages in one list. Tap a message to read the whole thread and open attachments. A message sent to several children appears once.
+- **`foraeldreintra.get_message` service** returns a whole thread with text, sender, time and attachments, for automations and scripts.
+- **Message threads and attachments** are served behind Home Assistant authentication at `/api/foraeldreintra/{entry_id}/messages/…` and `/attachment/…`. Only PDFs, images and plain text open inline.
+- **`thread_id` and `thread_path`** on every conversation in the messages sensor and in the `new_message` event.
+
+Messages are still never marked as read at the school.
 
 ## 3.0.0
 

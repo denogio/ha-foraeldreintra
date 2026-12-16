@@ -47,6 +47,12 @@ views:
             title: Ugeplan
             content: "{{ state_attr('sensor.foraeldreintra_anna_bogh_ugeplan', 'markdown') }}"
 
+      # Alle børnenes beskeder. Tryk på en besked for at læse den.
+      - type: grid
+        cards:
+          - type: custom:foraeldreintra-messages-card
+            limit: 10
+
       # Skolens kalender og månedsplanerne for alle børn.
       - type: grid
         cards:

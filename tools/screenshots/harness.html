@@ -22,7 +22,8 @@
 (function () {
   const params = new URLSearchParams(location.search);
   const theme = params.get("theme") === "dark" ? "dark" : "light";
-  const view = params.get("view") === "homework" ? "homework" : "family";
+  const view = ["homework", "messages"].includes(params.get("view")) ? params.get("view") : "family";
+  const openSubject = params.get("open");
   const childrenParam = params.get("children");
   const NOW = new Date(params.get("now") || "2026-12-15T15:30:00+01:00").getTime();
 
@@ -69,15 +70,17 @@
     const dump = await (await fetch("demo-states.json")).json();
     await loadScript("../../custom_components/foraeldreintra/www/foraeldreintra-family-card.js");
     await loadScript("../../custom_components/foraeldreintra/www/foraeldreintra-homework-card.js");
+    await loadScript("../../custom_components/foraeldreintra/www/foraeldreintra-messages-card.js");
 
     const nowIso = new RealDate(NOW).toISOString();
-    const states = {}, entities = {}, devices = {}, events = {};
+    const states = {}, entities = {}, devices = {}, events = {}, threads = {};
     for (const [id, e] of Object.entries(dump)) {
       states[id] = { entity_id: id, state: e.state, attributes: JSON.parse(JSON.stringify(e.attributes)), last_changed: nowIso, last_updated: nowIso, context: {} };
       const r = e.registry;
       entities[id] = { entity_id: id, device_id: r.device_id, platform: r.platform, translation_key: r.translation_key };
       if (r.device_id && !devices[r.device_id]) devices[r.device_id] = { id: r.device_id, name: r.device_name };
       if (e.events) events[id] = e.events;
+      if (e.threads) Object.assign(threads, e.threads);
     }
     // Real HA sends a new hass object on each state change.
     const hass = {
@@ -86,6 +89,8 @@
       hassUrl: (p) => new URL(p || "", location.origin).toString(),
       fetchWithAuth: async () => new Response(new Blob(["%PDF-1.1\n%%EOF"], { type: "application/pdf" })),
       callApi: async (method, path) => {
+        const thread = threads["/api/" + path];
+        if (method === "GET" && thread) return JSON.parse(JSON.stringify(thread));
         const m = /^calendars\/([^?]+)/.exec(path);
         if (method !== "GET" || !m) throw new Error("unsupported " + path);
         return (events[decodeURIComponent(m[1])] || []).map((ev) => ({
@@ -108,7 +113,10 @@
     };
 
     let card;
-    if (view === "homework") {
+    if (view === "messages") {
+      card = document.createElement("foraeldreintra-messages-card");
+      card.setConfig({ type: "custom:foraeldreintra-messages-card" });
+    } else if (view === "homework") {
       card = document.createElement("foraeldreintra-homework-card");
       card.setConfig({ type: "custom:foraeldreintra-homework-card", entity: "sensor.foraeldreintra_lektier_alle" });
     } else {
@@ -123,6 +131,12 @@
     await new Promise((r) => setTimeout(r, 300));
     card.hass = { ...hass };
     await new Promise((r) => setTimeout(r, 100));
+    if (openSubject) {
+      for (const btn of card.shadowRoot.querySelectorAll("button.head")) {
+        if (btn.textContent.includes(openSubject)) btn.click();
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
     window.__ready = true;
   }
   main().catch((e) => { window.__errors.push(String(e)); window.__ready = true; });

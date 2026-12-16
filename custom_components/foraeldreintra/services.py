@@ -3,7 +3,10 @@ from __future__ import annotations
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall
+from foraeldreintra import ForaeldreIntraError
+
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import DATA_HOMEWORK_STATUS_STORE, DOMAIN
@@ -12,13 +15,22 @@ from .homework_status import HomeworkStatusStore
 
 SERVICE_MARK_HOMEWORK_DONE = "mark_homework_done"
 SERVICE_MARK_HOMEWORK_UNDONE = "mark_homework_undone"
+SERVICE_GET_MESSAGE = "get_message"
 
 ATTR_HOMEWORK_ID = "homework_id"
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+ATTR_THREAD_ID = "thread_id"
 
 SERVICE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_HOMEWORK_ID): cv.string,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+GET_MESSAGE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_THREAD_ID): cv.string,
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
 )
@@ -72,6 +84,23 @@ async def _set_homework_completed(
             coordinator.async_update_listeners()
 
 
+async def _get_message(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Return all messages in a thread from the message list."""
+    thread_id = call.data[ATTR_THREAD_ID]
+    for entry_id in _target_entry_ids(hass, call.data.get(ATTR_CONFIG_ENTRY_ID)):
+        coordinator = _get_coordinator(hass, entry_id)
+        extras = getattr(coordinator, "extras", None)
+        if extras is None:
+            continue
+        try:
+            thread = await extras.async_find_thread(thread_id)
+        except ForaeldreIntraError as err:
+            raise HomeAssistantError(f"Kunne ikke hente beskeden: {err}") from err
+        if thread is not None:
+            return thread
+    raise ServiceValidationError(f"Beskedtråden {thread_id} er ikke i beskedlisten")
+
+
 async def async_register_services(hass: HomeAssistant) -> None:
     """Register integration services."""
     if hass.services.has_service(DOMAIN, SERVICE_MARK_HOMEWORK_DONE):
@@ -109,6 +138,17 @@ async def async_register_services(hass: HomeAssistant) -> None:
         schema=SERVICE_SCHEMA,
     )
 
+    async def async_get_message(call: ServiceCall) -> ServiceResponse:
+        return await _get_message(hass, call)
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_MESSAGE,
+        async_get_message,
+        schema=GET_MESSAGE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
 
 async def async_unregister_services(hass: HomeAssistant) -> None:
     """Unregister integration services."""
@@ -117,3 +157,6 @@ async def async_unregister_services(hass: HomeAssistant) -> None:
 
     if hass.services.has_service(DOMAIN, SERVICE_MARK_HOMEWORK_UNDONE):
         hass.services.async_remove(DOMAIN, SERVICE_MARK_HOMEWORK_UNDONE)
+
+    if hass.services.has_service(DOMAIN, SERVICE_GET_MESSAGE):
+        hass.services.async_remove(DOMAIN, SERVICE_GET_MESSAGE)

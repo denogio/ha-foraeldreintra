@@ -32,7 +32,7 @@ Lektier, ugeplaner, skoleskema, beskeder, skolekalender og månedsplaner fra For
 - **Lektier og husk fra ugeplanen.** Lærerens fritekst bliver til konkrete opgaver med dato, fx "Husk idrætstøj" eller "Læs til torsdag".
 - **Skoleskema** som kalender og sensor, med vikarer og fraværende lærere markeret. Skemaet hentes fra SkoleIntras skemamodul og virker også, når ugeplanen ikke er udgivet.
 - **Ugeplan** samlet og opdelt i generelt, fokus og skema.
-- **Beskeder** med antal ulæste og seneste emne. Integrationen læser kun og markerer aldrig noget som læst.
+- **Beskeder** med antal ulæste og seneste emne. Åbn en besked i beskedkortet for at læse hele tråden og hente bilag. Integrationen læser kun og markerer aldrig noget som læst.
 - **Skolekalender** med ture, arrangementer og ferier.
 - **Månedsplaner** fra SFO, klub og café, læst direkte fra PDF-bilag i beskederne og vist som kalender.
 - **Hændelser**, når der kommer nye lektier, beskeder, månedsplaner eller arrangementer, så du kan lave notifikationer.
@@ -86,7 +86,7 @@ Lektier, ugeplan og skema hentes hver time. Beskeder, skolekalender og månedspl
 
 ## Entiteter
 
-Entitets-id'erne bygger på barnets navn. Eksemplerne bruger det opdigtede barn Anna Bøgh.
+Entitets-id'erne bygger på barnets navn og på Home Assistants sprog, da entiteten blev oprettet. Eksemplerne bruger det opdigtede barn Anna Bøgh og dansk. På engelsk hedder de fx `_messages`, `_monthly_plan`, `_school_calendar`, `_weekly_plan_tasks` og `event.foraeldreintra_new_item`. Kortene finder selv entiteterne, uanset hvad de hedder.
 
 | Entitet | Eksempel | Tilstand og vigtige attributter |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ Entitets-id'erne bygger på barnets navn. Eksemplerne bruger det opdigtede barn 
 | Ugeplan generelt / fokus / skema | `sensor.foraeldreintra_anna_bogh_ugeplan_generelt` | Valgfrie, slået fra som standard. |
 | Skoleskema | `sensor.foraeldreintra_anna_bogh_skoleskema` | Ugenummer. `days` og `lessons` med fag, lærer, lokale og vikar. |
 | Skoleskema | `calendar.foraeldreintra_anna_bogh_skoleskema` | Én begivenhed pr. lektion. |
-| Beskeder | `sensor.foraeldreintra_anna_bogh_beskeder` | Antal ulæste. `conversations`, `seneste_emne`, `seneste_afsender`. |
+| Beskeder | `sensor.foraeldreintra_anna_bogh_beskeder` | Antal ulæste. `conversations` (med `thread_id` og `thread_path`), `seneste_emne`, `seneste_afsender`. |
 | Skolekalender | `calendar.foraeldreintra_anna_bogh_skolekalender` | Skolens arrangementer, ture og ferier. |
 | Månedsplan | `sensor.foraeldreintra_anna_bogh_manedsplan` | Dagens aktivitet. `i_dag`, `i_morgen`, `upcoming`, `pdfs`. |
 | Månedsplan | `calendar.foraeldreintra_anna_bogh_manedsplan` | Én begivenhed pr. aktivitet i månedsplanen. |
@@ -105,7 +105,7 @@ Entitets-id'erne bygger på barnets navn. Eksemplerne bruger det opdigtede barn 
 
 ## Kort
 
-Begge kort indlæses automatisk, når integrationen er sat op. Du skal ikke tilføje noget under **Betjeningspaneler → Ressourcer**. Har du en gammel ressource liggende fra en tidligere version, gør den ingen skade, men du kan fjerne den.
+Kortene indlæses automatisk, når integrationen er sat op. Du skal ikke tilføje noget under **Betjeningspaneler → Ressourcer**. Har du en gammel ressource liggende fra en tidligere version, gør den ingen skade, men du kan fjerne den.
 
 ### Familiekort
 
@@ -145,12 +145,24 @@ Alle muligheder kan sættes i kortets editor. De vigtigste er `display_period`, 
 
 ![Lektiekortet](https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/homework-light.png)
 
+### Beskedkort
+
+Skolens beskeder til alle børn i én liste, nyeste først. Tryk på en besked for at læse hele tråden og åbne bilag. En besked, der er sendt til flere af børnene, vises kun én gang med hvert barns forbogstav. Beskeden markeres ikke som læst på skolens side.
+
+```yaml
+type: custom:foraeldreintra-messages-card
+# valgfrit: title, children: [Anna], limit: 10, unread_only: true,
+# entities: [sensor.foraeldreintra_anna_bogh_beskeder]
+```
+
+<img src="https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/messages-light.png" alt="Beskedkortet med en åben tråd og et PDF-bilag" width="60%">
+
 ## Dashboards
 
 To færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt dem under **Indstillinger → Betjeningspaneler → Tilføj betjeningspanel → Nyt betjeningspanel fra bunden → ⋮ → Rå konfigurationseditor**.
 
 - [`vaegskaerm.yaml`](docs/dashboards/vaegskaerm.yaml): familiekortet alene over hele skærmen. Til en tablet i køkkenet eller ved hoveddøren.
-- [`skole.yaml`](docs/dashboards/skole.yaml): familiekortet øverst og derunder ét barns lektier, skema og ugeplan, plus skolekalender og månedsplan. Ret entitets-id'erne til dine egne børn, og kopiér barnets sektion én gang pr. barn.
+- [`skole.yaml`](docs/dashboards/skole.yaml): familiekortet øverst og derunder ét barns lektier, skema og ugeplan, plus beskeder, skolekalender og månedsplan. Ret entitets-id'erne til dine egne børn, og kopiér barnets sektion én gang pr. barn.
 
 ## Tjenester
 
@@ -158,6 +170,7 @@ To færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt de
 | --- | --- | --- |
 | `foraeldreintra.mark_homework_done` | `homework_id`, valgfrit `config_entry_id` | Markér en lektie som lavet. |
 | `foraeldreintra.mark_homework_undone` | `homework_id`, valgfrit `config_entry_id` | Fjern markeringen igen. |
+| `foraeldreintra.get_message` | `thread_id`, valgfrit `config_entry_id` | Returnerer hele beskedtråden med tekst, afsender, tidspunkt og bilag. Kun tråde fra beskedsensoren kan hentes. |
 
 Markeringen gemmes kun i Home Assistant. Integrationen ændrer intet hos skolen.
 
@@ -175,7 +188,7 @@ data:
 | --- | --- |
 | `new_homework` | `barn`, `dato`, `fag`, `tekst`, `homework_id` |
 | `new_weekplan_task` | `barn`, `kind`, `dato`, `fag`, `tekst` |
-| `new_message` | `barn`, `emne`, `afsender`, `dato`, `uddrag`, `har_bilag` |
+| `new_message` | `barn`, `emne`, `afsender`, `dato`, `uddrag`, `har_bilag`, `thread_id`, `thread_path` |
 | `new_monthly_plan` | `barn`, `kind`, `titel`, `maaned`, `aar`, `pdf_path` |
 | `new_school_event` | `barn`, `titel`, `start`, `slut`, `hele_dagen` |
 
@@ -202,6 +215,15 @@ GET /api/foraeldreintra/{entry_id}/pdf/{nøgle}
 ```
 
 Stien står i attributten `pdfs` på månedsplan-sensoren. Familiekortet henter den med dit Home Assistant-login og åbner den i en ny fane. Filerne ligger kun i hukommelsen og bliver aldrig lagt i `www`.
+
+Beskedtråde og deres bilag hentes på samme måde, når du åbner dem:
+
+```text
+GET /api/foraeldreintra/{entry_id}/messages/{barn_id}/{tråd_id}
+GET /api/foraeldreintra/{entry_id}/attachment/{nøgle}
+```
+
+Den første sti står som `thread_path` i beskedsensorens `conversations`. Kun tråde fra listen kan hentes, og kun PDF, billeder og ren tekst vises direkte i browseren. Andre bilag hentes som filer.
 
 ## AI til ugeplanen
 
@@ -308,11 +330,11 @@ Homework, weekly plans and the timetable refresh hourly. Messages, the school ca
 
 ## Entities
 
-Entity IDs are built from the child's name: `sensor.foraeldreintra_<child>_lektier`, `_ugeplan_opgaver`, `_ugeplan`, `_skoleskema`, `_beskeder` and `_manedsplan`; `calendar.foraeldreintra_<child>_skoleskema`, `_skolekalender` and `_manedsplan`; plus `sensor.foraeldreintra_lektier_alle` and `event.foraeldreintra_nyt`. See the Danish table for attributes.
+Entity IDs are built from the child's name and from Home Assistant's language when the entity was created. With Danish: `sensor.foraeldreintra_<child>_lektier`, `_ugeplan_opgaver`, `_ugeplan`, `_skoleskema`, `_beskeder` and `_manedsplan`; `calendar.foraeldreintra_<child>_skoleskema`, `_skolekalender` and `_manedsplan`; plus `sensor.foraeldreintra_lektier_alle` and `event.foraeldreintra_nyt`. With English the suffixes are `_messages`, `_monthly_plan`, `_school_calendar`, `_weekly_plan_tasks` and `event.foraeldreintra_new_item`. The cards find the entities either way. See the Danish table for attributes.
 
 ## Cards
 
-Both cards load automatically once the integration is set up.
+All cards load automatically once the integration is set up.
 
 ```yaml
 type: custom:foraeldreintra-family-card
@@ -327,6 +349,13 @@ entity: sensor.foraeldreintra_lektier_alle
 
 The homework card has a visual editor for all its options.
 
+```yaml
+type: custom:foraeldreintra-messages-card
+# optional: title, children: [Anna], limit: 10, unread_only: true, entities: [...]
+```
+
+The messages card lists the school's messages for all children, newest first. Tap one to read the whole thread and open attachments. A message sent to several of your children appears once. Nothing is marked as read at the school.
+
 ## Dashboards
 
 Two ready-made dashboards live in [`docs/dashboards`](docs/dashboards): `vaegskaerm.yaml`, the family card alone on a wall tablet, and `skole.yaml`, a full sections dashboard with one section per child. Paste them into a new dashboard's raw configuration editor and change the entity IDs to your own children.
@@ -334,6 +363,7 @@ Two ready-made dashboards live in [`docs/dashboards`](docs/dashboards): `vaegska
 ## Services
 
 - `foraeldreintra.mark_homework_done` and `foraeldreintra.mark_homework_undone` take `homework_id` and an optional `config_entry_id`.
+- `foraeldreintra.get_message` takes `thread_id` (from the messages sensor's `conversations`) and returns the whole thread with text, sender, time and attachments.
 - The done state is stored only in Home Assistant. Nothing is changed at the school.
 
 ## Events
@@ -342,7 +372,7 @@ Two ready-made dashboards live in [`docs/dashboards`](docs/dashboards): `vaegska
 
 ## Monthly plan PDFs
 
-PDF attachments are served behind Home Assistant authentication at `/api/foraeldreintra/{entry_id}/pdf/{key}`. The path is in the monthly plan sensor's `pdfs` attribute. Files are kept in memory only and never written to `www`.
+PDF attachments are served behind Home Assistant authentication at `/api/foraeldreintra/{entry_id}/pdf/{key}`. Message threads are at `/api/foraeldreintra/{entry_id}/messages/{child_id}/{thread_id}` (the `thread_path` of each conversation) and their attachments at `/api/foraeldreintra/{entry_id}/attachment/{key}`. The path is in the monthly plan sensor's `pdfs` attribute. Files are kept in memory only and never written to `www`.
 
 ## AI for the weekly plan
 

@@ -31,3 +31,20 @@ mark_homework_undone:
       required: false
       selector:
         text:
+
+get_message:
+  name: Hent besked
+  description: Henter alle beskeder i en tråd fra beskedlisten, med tekst, afsender, tidspunkt og bilag. Beskeden markeres ikke som læst på skolens side.
+  fields:
+    thread_id:
+      name: Tråd-ID
+      description: Trådens ID. Står i beskedsensorens conversations-attribut og i new_message-hændelsen.
+      required: true
+      selector:
+        text:
+    config_entry_id:
+      name: Config entry ID
+      description: Valgfrit. Bruges hvis du har mere end én Foraeldreintra-integration.
+      required: false
+      selector:
+        text:

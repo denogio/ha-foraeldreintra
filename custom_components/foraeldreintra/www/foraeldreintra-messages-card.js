@@ -1,0 +1,429 @@
+/*
+ * ForældreIntra messages card.
+ *
+ * Icons from Lucide, ISC License:
+ * Copyright (c) 2026 Lucide Icons and Contributors
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+ */
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.0.0";
+
+const FIM_ACCENT_COUNT = 6;
+// Icons: Lucide (https://lucide.dev), lucide-static 1.92.0.
+const FIM_ICONS = {
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>', // paperclip
+  chevron: '<path d="m6 9 6 6 6-6"/>', // chevron-down
+  file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/>', // file-text
+  mail: '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/> <rect x="2" y="4" width="20" height="16" rx="2"/>', // mail
+};
+
+const fimIcon = (name) =>
+  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${FIM_ICONS[name] || ""}</svg>`;
+const fimEscape = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Escape first, then turn plain web addresses into links.
+const fimLinkify = (text) =>
+  fimEscape(text).replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)&]/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
+
+class ForaeldreIntraMessagesCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = null;
+    this._hass = null;
+    this._signature = "";
+    this._open = new Set();
+    this._threads = new Map(); // cache key -> { state: "loading" | "ok" | "error", data }
+    this._onClick = this._onClick.bind(this);
+    this.shadowRoot.addEventListener("click", this._onClick);
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  setConfig(config) {
+    const c = config || {};
+    const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((n) => String(n).trim()).filter(Boolean);
+    this._config = {
+      title: c.title === undefined ? "Beskeder" : String(c.title || ""),
+      entities: list(c.entities || c.entity),
+      children: list(c.children).map((n) => n.toLowerCase()),
+      limit: Number.isFinite(Number(c.limit)) ? Math.max(1, Math.min(50, Number(c.limit))) : 10,
+      unread_only: c.unread_only === true,
+    };
+    this._signature = "";
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  getCardSize() {
+    return 2 + Math.min(this._config ? this._config.limit : 10, 10);
+  }
+
+  /* ---------- data ---------- */
+
+  _sources() {
+    const hass = this._hass;
+    const cfg = this._config;
+    // Child colours follow the family card: the order in which the child devices first appear.
+    const deviceOrder = [];
+    const found = [];
+    for (const [id, e] of Object.entries(hass.entities || {})) {
+      if (!e || e.platform !== "foraeldreintra" || !e.device_id) continue;
+      const device = hass.devices && hass.devices[e.device_id];
+      const name = device && (device.name_by_user || device.name);
+      const isChild = name && String(name).replace(/^Forældre[Ii]ntra\s*/, "").trim();
+      if (isChild && !deviceOrder.includes(e.device_id)) deviceOrder.push(e.device_id);
+      if (e.translation_key === "messages") found.push(id);
+    }
+    const ids = cfg.entities.length ? cfg.entities : found;
+    const indexOf = (id, i) => {
+      const e = hass.entities && hass.entities[id];
+      const at = e ? deviceOrder.indexOf(e.device_id) : -1;
+      return at >= 0 ? at : i;
+    };
+    return ids
+      .map((id, i) => ({ id, index: indexOf(id, i), st: hass.states[id] }))
+      .filter((s) => s.st && Array.isArray(s.st.attributes.conversations))
+      .map((s) => {
+        const name = String(s.st.attributes.barn || "");
+        return { ...s, name, firstName: name.split(/\s+/)[0] || name };
+      })
+      .filter((s) => !cfg.children.length || cfg.children.includes(s.name.toLowerCase()) || cfg.children.includes(s.firstName.toLowerCase()));
+  }
+
+  _rows(sources) {
+    // The same message sent to several children is shown once, with each child's initial.
+    const rows = new Map();
+    for (const src of sources) {
+      for (const c of src.st.attributes.conversations) {
+        if (!c || !c.thread_id) continue;
+        const key = [c.subject, c.sender, c.date_text].join("␟");
+        const row = rows.get(key);
+        if (row) {
+          if (!row.children.some((ch) => ch.id === src.id)) row.children.push(src);
+          row.unread = row.unread || !!c.is_unread;
+          continue;
+        }
+        rows.set(key, {
+          key: `${src.id}:${c.thread_id}`,
+          conv: c,
+          children: [src],
+          unread: !!c.is_unread,
+          order: Number(c.latest_message_id) || 0,
+        });
+      }
+    }
+    let list = [...rows.values()];
+    if (this._config.unread_only) list = list.filter((r) => r.unread);
+    list.sort((a, b) => b.order - a.order);
+    return list.slice(0, this._config.limit);
+  }
+
+  _cacheKey(conv) {
+    return `${conv.thread_path}@${conv.latest_message_id}`;
+  }
+
+  async _loadThread(conv) {
+    const key = this._cacheKey(conv);
+    const cached = this._threads.get(key);
+    if (cached && cached.state !== "error") return;
+    this._threads.set(key, { state: "loading" });
+    this._render(true);
+    try {
+      const data = await this._hass.callApi("GET", String(conv.thread_path).replace(/^\/api\//, ""));
+      this._threads.set(key, { state: "ok", data });
+    } catch (_err) {
+      this._threads.set(key, { state: "error" });
+    }
+    this._render(true);
+  }
+
+  /* ---------- render ---------- */
+
+  _render(force = false) {
+    if (!this._config || !this._hass) return;
+    const sources = this._sources();
+    const signature = sources.map((s) => `${s.id}:${s.st.last_updated}`).join("|");
+    if (!force && signature === this._signature) return;
+    this._signature = signature;
+
+    const focusKey = this.shadowRoot.activeElement && this.shadowRoot.activeElement.dataset
+      ? this.shadowRoot.activeElement.dataset.key
+      : null;
+    const cfg = this._config;
+    const multi = sources.length > 1;
+    const rows = this._rows(sources);
+    const unread = rows.filter((r) => r.unread).length;
+    const head = cfg.title
+      ? `<div class="top"><h2>${fimEscape(cfg.title)}</h2>${unread ? `<span class="sub">${unread} ${unread === 1 ? "ulæst" : "ulæste"}</span>` : ""}</div>`
+      : "";
+
+    let body;
+    if (!sources.length) {
+      body = `<p class="empty">Ingen beskedsensorer fundet. Slå "Vis beskeder" til i ForældreIntra.</p>`;
+    } else if (!rows.length) {
+      body = `<p class="empty">${cfg.unread_only ? "Ingen ulæste beskeder" : "Ingen beskeder"}</p>`;
+    } else {
+      body = `<ul class="ledger">${rows.map((r) => this._renderRow(r, multi)).join("")}</ul>`;
+    }
+    this.shadowRoot.innerHTML = `<style>${FIM_STYLE}</style><ha-card>${head}${body}</ha-card>`;
+    if (focusKey) {
+      const el = this.shadowRoot.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+      if (el) el.focus();
+    }
+  }
+
+  _renderRow(row, multi) {
+    const c = row.conv;
+    const open = this._open.has(row.key);
+    const initials = multi
+      ? `<span class="who">${row.children
+          .map((ch) => `<span class="initial c${ch.index % FIM_ACCENT_COUNT}" title="${fimEscape(ch.firstName)}">${fimEscape(ch.firstName.slice(0, 1))}</span>`)
+          .join("")}<span class="sr">${fimEscape(row.children.map((ch) => ch.firstName).join(" og "))}: </span></span>`
+      : "";
+    const count = Number(c.messages_count) > 1 ? `${Number(c.messages_count)} beskeder` : "";
+    const meta = [c.sender, count].filter(Boolean).map(fimEscape).join(" · ");
+    const clip = c.has_attachments ? `<span class="clip" title="Har bilag">${fimIcon("clip")}<span class="sr">Har bilag</span></span>` : "";
+    const panelId = `p-${row.key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+    return `<li class="row${row.unread ? " unread" : ""}${open ? " open" : ""}${multi ? "" : " solo"}">
+      <button type="button" class="head" data-key="${fimEscape(row.key)}" data-path="${fimEscape(c.thread_path)}" aria-expanded="${open}" aria-controls="${panelId}">
+        ${initials}
+        <span class="main">
+          <span class="subject">${row.unread ? '<span class="sr">Ulæst: </span>' : ""}${fimEscape(c.subject || "(uden emne)")}</span>
+          <span class="meta">${meta}${clip}</span>
+        </span>
+        <span class="when">${fimEscape(c.date_text || "")}</span>
+        <span class="chev">${fimIcon("chevron")}</span>
+      </button>
+      ${open ? `<div class="panel" id="${panelId}">${this._renderThread(c)}</div>` : ""}
+    </li>`;
+  }
+
+  _renderThread(conv) {
+    const entry = this._threads.get(this._cacheKey(conv));
+    if (!entry || entry.state === "loading") return `<p class="muted" role="status">Henter beskeden …</p>`;
+    if (entry.state === "error") {
+      return `<p class="error" role="alert">Kunne ikke hente beskeden.</p><button type="button" class="retry" data-retry="${fimEscape(conv.thread_path)}">Prøv igen</button>`;
+    }
+    const messages = Array.isArray(entry.data && entry.data.messages) ? entry.data.messages : [];
+    if (!messages.length) return `<p class="muted">Tråden er tom.</p>`;
+    return messages
+      .map((m) => {
+        const when = m.sent_text ? `<span class="muted">${fimEscape(m.sent_text)}</span>` : "";
+        const files = (m.attachments || [])
+          .map((a) => `<li><button type="button" class="file" data-file="${fimEscape(a.path)}" data-name="${fimEscape(a.title)}">${fimIcon("file")}<span>${fimEscape(a.title)}</span></button></li>`)
+          .join("");
+        return `<article class="msg">
+          <header class="msg-head"><span class="from">${fimEscape(m.sender || "")}</span>${when}</header>
+          <div class="text">${fimLinkify(m.text || "")}</div>
+          ${files ? `<ul class="files">${files}</ul>` : ""}
+        </article>`;
+      })
+      .join("");
+  }
+
+  /* ---------- actions ---------- */
+
+  _onClick(ev) {
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (!target || !this._hass) return;
+    const head = target.closest("button.head");
+    if (head) {
+      const key = head.dataset.key;
+      if (this._open.has(key)) {
+        this._open.delete(key);
+        this._render(true);
+        return;
+      }
+      this._open.add(key);
+      const conv = this._findConv(key);
+      if (conv) this._loadThread(conv);
+      else this._render(true);
+      return;
+    }
+    const retry = target.closest("button.retry");
+    if (retry) {
+      const conv = this._findConvByPath(retry.dataset.retry);
+      if (conv) this._loadThread(conv);
+      return;
+    }
+    const file = target.closest("button.file");
+    if (file) this._openFile(file.dataset.file, file.dataset.name);
+  }
+
+  _findConv(key) {
+    for (const src of this._sources()) {
+      for (const c of src.st.attributes.conversations) {
+        if (c && `${src.id}:${c.thread_id}` === key) return c;
+      }
+    }
+    return null;
+  }
+
+  _findConvByPath(path) {
+    for (const src of this._sources()) {
+      for (const c of src.st.attributes.conversations) {
+        if (c && c.thread_path === path) return c;
+      }
+    }
+    return null;
+  }
+
+  async _openFile(path, name) {
+    const hass = this._hass;
+    const url = typeof hass.hassUrl === "function" ? hass.hassUrl(path) : path;
+    if (typeof hass.fetchWithAuth !== "function") {
+      window.open(url, "_blank", "noopener");
+      return;
+    }
+    try {
+      const response = await hass.fetchWithAuth(url);
+      if (!response.ok) throw new Error(String(response.status));
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const inline = (response.headers.get("Content-Disposition") || "").startsWith("inline");
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      if (inline) {
+        a.target = "_blank";
+        a.rel = "noopener";
+      } else {
+        a.download = name || "bilag";
+      }
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (_err) {
+      /* the button stays; the user can try again */
+    }
+  }
+}
+
+const FIM_STYLE = `
+  /* Hallmark · shape: app screen · genre: editorial · theme: brand (Home Assistant theme variables) · redesign: none, sibling of the family card
+   * paper: the HA card background · accent: one per child, on its initial only · display: HA body face · body: HA body face
+   * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread
+   * axes: ha/ha/per-child · posture: ledger · contrast: pass · v1.0.0 */
+  /* Hallmark · note · :host is this card's :root (shadow DOM); html and body belong to the Home Assistant document */
+  :host {
+    --fim-ink: var(--primary-text-color, #1d2125);
+    --fim-muted: var(--secondary-text-color, #5b626b);
+    --fim-rule: var(--divider-color, #e2e4e7);
+    --fim-paper: var(--ha-card-background, var(--card-background-color, #fcfcfb));
+    --fim-paper-2: color-mix(in srgb, var(--fim-ink) 6%, var(--fim-paper));
+    --fim-focus: var(--primary-color, #2d6a8f);
+    --fim-link: var(--primary-color, #2d6a8f);
+    --fim-error: var(--error-color, #b3261e);
+    --fim-on-accent: #fbfbf9;
+    --fim-accent-0: #2d6a8f;
+    --fim-accent-1: #a5562a;
+    --fim-accent-2: #2e7458;
+    --fim-accent-3: #7a4a8c;
+    --fim-accent-4: #a33f57;
+    --fim-accent-5: #63682a;
+    --fim-font: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, system-ui, sans-serif));
+    --fim-text-xs: 12.5px;
+    --fim-text-sm: 13.5px;
+    --fim-text: 15px;
+    --fim-text-lg: 21px;
+    --fim-radius: 8px;
+    --fim-dur: 120ms;
+    display: block;
+  }
+  ha-card {
+    display: block; box-sizing: border-box; padding: 20px 24px 12px;
+    color: var(--fim-ink); background: var(--fim-paper);
+    font-family: var(--fim-font); font-size: var(--fim-text); line-height: 1.45;
+  }
+  .c0 { --accent: var(--fim-accent-0); } .c1 { --accent: var(--fim-accent-1); } .c2 { --accent: var(--fim-accent-2); }
+  .c3 { --accent: var(--fim-accent-3); } .c4 { --accent: var(--fim-accent-4); } .c5 { --accent: var(--fim-accent-5); }
+  h2, p, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .muted { color: var(--fim-muted); }
+
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; padding-bottom: 12px; }
+  h2 { font-size: var(--fim-text-lg); font-weight: 500; line-height: 1.2; text-wrap: balance; }
+  .sub { color: var(--fim-muted); font-size: var(--fim-text-sm); font-variant-numeric: tabular-nums; }
+
+  .ledger { border-top: 1px solid var(--fim-rule); }
+  .row { border-bottom: 1px solid var(--fim-rule); }
+  .row:last-child { border-bottom: 0; }
+  .head {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
+    width: 100%; box-sizing: border-box; min-height: 48px; padding: 12px 4px; margin: 0; cursor: pointer;
+    border: 0; border-radius: var(--fim-radius); background: transparent; color: inherit; font: inherit; text-align: left;
+    transition: background-color var(--fim-dur) ease-out;
+  }
+  .solo .head { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .head:hover { background: var(--fim-paper-2); }
+  .head:active { background: color-mix(in srgb, var(--fim-ink) 10%, var(--fim-paper)); }
+  .head:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: -2px; }
+  button:disabled { cursor: default; opacity: 0.5; }
+
+  .who { display: inline-flex; gap: 4px; }
+  .initial {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
+    background: var(--accent); color: var(--fim-on-accent); font-weight: 600; font-size: var(--fim-text-xs);
+  }
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .subject { overflow-wrap: anywhere; }
+  .unread .subject { font-weight: 600; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; color: var(--fim-muted); font-size: var(--fim-text-sm); }
+  .clip { display: inline-grid; place-items: center; }
+  .clip .icon { width: 14px; height: 14px; }
+  .when { color: var(--fim-muted); font-size: var(--fim-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; align-self: start; padding-top: 2px; }
+  .unread .when { color: var(--fim-ink); }
+  .chev { display: inline-grid; place-items: center; color: var(--fim-muted); transition: transform var(--fim-dur) ease-out; }
+  .chev .icon { width: 18px; height: 18px; }
+  .open .chev { transform: rotate(180deg); }
+
+  .panel { padding: 4px 4px 16px; display: flex; flex-direction: column; gap: 16px; }
+  .msg + .msg { padding-top: 16px; border-top: 1px solid var(--fim-rule); }
+  .msg-head { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; font-size: var(--fim-text-sm); margin-bottom: 8px; }
+  .from { font-weight: 600; }
+  .text { white-space: pre-line; overflow-wrap: anywhere; max-width: 68ch; }
+  .text a { color: var(--fim-link); text-underline-offset: 2px; }
+  .text a:hover { text-decoration-thickness: 2px; }
+  .text a:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 2px; border-radius: 2px; }
+  .files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .file, .retry {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; cursor: pointer;
+    border: 1px solid var(--fim-rule); border-radius: var(--fim-radius); background: transparent;
+    color: var(--fim-ink); font: inherit; font-size: var(--fim-text-sm);
+    transition: background-color var(--fim-dur) ease-out, transform var(--fim-dur) ease-out;
+  }
+  .retry { align-self: flex-start; }
+  .file .icon { width: 16px; height: 16px; color: var(--fim-muted); }
+  .file:hover, .retry:hover { background: var(--fim-paper-2); }
+  .file:active, .retry:active { transform: translateY(1px); }
+  .file:focus-visible, .retry:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 2px; }
+  .error { color: var(--fim-error); }
+  .empty { padding: 16px 0 12px; color: var(--fim-muted); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .head, .chev, .file, .retry { transition: none; }
+    .file:active, .retry:active { transform: none; }
+  }
+`;
+
+if (!customElements.get("foraeldreintra-messages-card")) {
+  customElements.define("foraeldreintra-messages-card", ForaeldreIntraMessagesCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === "foraeldreintra-messages-card")) window.customCards.push({
+  type: "foraeldreintra-messages-card",
+  name: "ForældreIntra beskeder",
+  description: `Skolens beskeder til alle børn. Åbn en besked for at læse den. (v${FORAELDREINTRA_MESSAGES_CARD_VERSION})`,
+  preview: true,
+});
