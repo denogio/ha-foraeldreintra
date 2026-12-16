@@ -56,7 +56,7 @@ HOMEWORK = {
         (3, "Natur/teknologi", "Svar på spørgsmålene på side 12."),
     ],
     "103": [
-        (1, "Tysk", "Øv præsentationen af dig selv – 1 minut."),
+        (1, "Tysk", "Øv præsentationen af dig selv på 1 minut."),
         (2, "Dansk", "Aflever novelleanalysen på Classroom."),
         (6, "Matematik", "Opgave 4.1-4.8 i Kontext."),
     ],
@@ -147,7 +147,7 @@ class DemoSchool:
                     ("12", "Forældremøde i januar", "Skolens kontor", False, False, None)],
             "102": [("21", "Månedsplan januar", "SFO", True, True, "Hermed januarplanen"),
                     ("22", "Svømning flyttes", "Per Pedersen", False, False, None)],
-            "103": [("31", "Lejrskole – pakkeliste", "Mette Madsen", True, True, "Se vedhæftet"),
+            "103": [("31", "Pakkeliste til lejrskolen", "Mette Madsen", True, True, "Se vedhæftet"),
                     ("32", "Tysk prøve", "Ulla Ulriksen", False, False, None)],
         }[child.id]
         return [
@@ -196,9 +196,9 @@ class DemoSchool:
 def demo_plan(data: bytes, ref: MonthlyPlanRef) -> MonthlyPlan:
     acts = {
         "SFO": ["Juleklip i værkstedet", "Bålhygge med snobrød", "Julefilm i salen",
-                "Pakkeleg", "Lukket – juleferie"],
+                "Pakkeleg", "Lukket, juleferie"],
         "Klub": ["Brætspilsturnering", "Bagning af pebernødder", "Fodbold i hallen",
-                 "Juleafslutning med disko", "Lukket – juleferie"],
+                 "Juleafslutning med disko", "Lukket, juleferie"],
     }[ref.kind]
     days = [
         MonthlyPlanDay(date=MONDAY + timedelta(days=i), weekday=WEEKDAY_NAMES[i], text=acts[i],

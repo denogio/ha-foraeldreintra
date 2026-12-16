@@ -1,4 +1,14 @@
-const FORAELDREINTRA_FAMILY_CARD_VERSION = "1.0.0";
+/*
+ * ForældreIntra family card.
+ *
+ * Icons from Lucide, ISC License:
+ * Copyright (c) 2026 Lucide Icons and Contributors
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+ */
+const FORAELDREINTRA_FAMILY_CARD_VERSION = "1.1.0";
 
 const FIC_WEEKDAYS = ["Søndag", "Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag"];
 const FIC_WEEKDAYS_SHORT = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
@@ -6,11 +16,23 @@ const FIC_MONTHS = [
   "januar", "februar", "marts", "april", "maj", "juni",
   "juli", "august", "september", "oktober", "november", "december",
 ];
-const FIC_ACCENTS = ["#3d7ea6", "#c0763a", "#4f9a7a", "#9a5fa8", "#c25a6e", "#8a8f3c"];
+const FIC_ACCENT_COUNT = 6;
+// Icons: Lucide (https://lucide.dev), lucide-static 1.92.0.
+const FIC_ICONS = {
+  event: '<path d="M8 2v3"/> <path d="M16 2v3"/> <rect x="3" y="3" width="18" height="18" rx="2"/> <path d="M3 9h18"/>', // calendar
+  trip: '<path d="M8 6v6"/> <path d="M15 6v6"/> <path d="M2 12h19.6"/> <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2s-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/> <circle cx="7" cy="18" r="2"/> <path d="M9 18h5"/> <circle cx="16" cy="18" r="2"/>', // bus
+  husk: '<path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/> <path d="M8 10h8"/> <path d="M8 18h8"/> <path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6"/> <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>', // backpack
+  activity: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>', // puzzle
+  warn: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/> <path d="M12 9v4"/> <path d="M12 17h.01"/>', // triangle-alert
+  pdf: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/>', // file-text
+  check: '<path d="M20 6 9 17l-5-5"/>', // check
+};
 const FIC_CALENDAR_TTL_MS = 10 * 60 * 1000;
 const FIC_MAX_ITEMS_PER_DAY = 3;
 const FIC_TRIP_PATTERN = /\b(tur|udflugt|ekskursion|lejrskole|svømmetur)\b|tur til|\btur\b/i;
 
+const ficIcon = (name) =>
+  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${FIC_ICONS[name] || ""}</svg>`;
 const ficEscape = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -50,6 +72,8 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
     this._hass = null;
     this._calendarCache = new Map();
     this._optimistic = new Map();
+    this._pending = new Set();
+    this._failed = new Set();
     this._resizeObserver = null;
     this._model = null;
     this._onClick = this._onClick.bind(this);
@@ -127,15 +151,17 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
         child = { deviceId: entry.device_id, name: childName, entities: {} };
         byDevice.set(entry.device_id, child);
       }
-      if (entry.translation_key && !child.entities[entry.translation_key] && hass.states[entityId]) {
-        child.entities[entry.translation_key] = entityId;
+      const key = entry.translation_key;
+      if (key && hass.states[entityId]) {
+        // The timetable sensor and the timetable calendar share a translation key: the sensor wins.
+        const current = child.entities[key];
+        if (!current || (!current.startsWith("sensor.") && entityId.startsWith("sensor."))) child.entities[key] = entityId;
       }
     }
     const wanted = ["homework", "timetable", "weekplan_tasks", "messages", "monthly_plan", "school_calendar"];
     const children = [...byDevice.values()].filter((c) => wanted.some((k) => c.entities[k]));
     children.forEach((c, i) => {
       c.index = i;
-      c.accent = FIC_ACCENTS[i % FIC_ACCENTS.length];
       c.firstName = c.name.split(/\s+/)[0];
     });
     const filter = this._config.children;
@@ -336,7 +362,7 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
       const hasTimetable = child._days.size > 0;
       const starts = lessons.map((l) => l.start).sort();
       const ends = lessons.map((l) => l.end).filter(Boolean).sort();
-      focusModel.hours = starts.length ? `${starts[0]}–${ends.length ? ends[ends.length - 1] : ""}` : "";
+      focusModel.hours = starts.length ? (ends.length ? `${starts[0]} til ${ends[ends.length - 1]}` : `fra ${starts[0]}`) : "";
       focusModel.noLessons = hasTimetable && !lessons.length;
       focusModel.warnings = lessons
         .filter((l) => l.has_substitute || l.teacher_absent)
@@ -375,77 +401,92 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
     this._model = model;
     const cfg = this._config;
     const children = model.rows;
-    const pastNoon = model.focus === model.today ? "I dag" : model.focus === ficAddDays(model.today, 1) ? "I morgen" : "Næste skoledag";
-    const eyebrow = cfg.title || pastNoon;
+    const rel = model.focus === model.today ? "I dag" : model.focus === ficAddDays(model.today, 1) ? "I morgen" : "Næste skoledag";
+    const when = `${rel}, ${ficLongDate(model.focus).toLowerCase()}`;
     let updatedHtml = "";
     if (model.updated) {
       const d = new Date(model.updated);
-      updatedHtml = `<div class="updated">Opdateret ${ficPad(d.getHours())}:${ficPad(d.getMinutes())}</div>`;
+      updatedHtml = `<p class="updated">Opdateret ${ficPad(d.getHours())}:${ficPad(d.getMinutes())}</p>`;
     }
-    const header = `
-      <header>
-        <div>
-          <div class="eyebrow">${ficEscape(eyebrow)}</div>
-          <h1>${ficEscape(ficLongDate(model.focus))}</h1>
-        </div>
-        ${updatedHtml}
-      </header>`;
+    const heading = cfg.title
+      ? `<div><h2>${ficEscape(cfg.title)}</h2><p class="sub">${ficEscape(when)}</p></div>`
+      : `<h2>${ficEscape(when)}</h2>`;
+    const header = `<header class="top">${heading}${updatedHtml}</header>`;
     let body;
     if (!children.length) {
-      body = `<div class="empty">Ingen børn fundet. Tjek at ForældreIntra-integrationen er sat op og at sensorerne er aktive.</div>`;
+      body = `<p class="empty">Ingen børn fundet. Tjek at ForældreIntra-integrationen er sat op og at sensorerne er aktive.</p>`;
     } else {
-      body = children.map((row) => this._renderRow(row, model)).join("");
+      const colheads = cfg.days_ahead > 0
+        ? `<div class="colheads" aria-hidden="true"><span></span><span></span><span>Kommende dage</span></div>`
+        : "";
+      body = colheads + children.map((row) => this._renderRow(row, model)).join("");
     }
-    this.shadowRoot.innerHTML = this._shell(header + `<div class="rows">${body}</div>` + this._renderFooter(children));
+    this.shadowRoot.innerHTML = this._shell(header + `<div class="ledger">${body}</div>` + this._renderFooter(children));
     this._applyWidthClass();
+  }
+
+  _line(kind, label, html, sm) {
+    return `<li class="line ${kind}${sm ? " sm" : ""}"><span class="lead">${ficIcon(kind)}</span><span class="txt"><span class="sr">${ficEscape(label)}: </span>${html}</span></li>`;
+  }
+
+  _eventLine(ev, sm) {
+    const time = !sm && ev.time ? ` <span class="muted">kl. ${ficEscape(ev.time)}</span>` : "";
+    return this._line(ev.isTrip ? "trip" : "event", ev.isTrip ? "Tur" : "Begivenhed", ficEscape(ev.summary) + time, sm);
   }
 
   _renderRow(row, model) {
     const { child, focus } = row;
     const cfg = this._config;
-    const items = [];
-
-    for (const ev of focus.events) {
-      items.push(`<div class="line"><span class="pill ${ev.isTrip ? "trip" : "event"}">${ev.isTrip ? "TUR" : "BEGIVENHED"}</span><span class="txt">${ficEscape(ev.summary)}${ev.time ? ` <span class="muted">kl. ${ficEscape(ev.time)}</span>` : ""}</span></div>`);
-    }
+    const lines = [];
+    for (const ev of focus.events) lines.push(this._eventLine(ev, false));
     for (const w of focus.warnings) {
       const label = w.absent ? "Lærer fraværende" : "Vikar";
-      items.push(`<div class="line"><span class="pill warn">${label}</span><span class="txt">${ficEscape(w.subject)}</span></div>`);
+      lines.push(this._line("warn", label, `${label}: ${ficEscape(w.subject)}`, false));
     }
-    const homework = focus.homework.map((h) => this._renderHomework(h, false)).join("");
-    const reminders = focus.reminders.map((r) => `<div class="line"><span class="pill husk">HUSK</span><span class="txt">${ficEscape(r.tekst)}</span></div>`).join("");
-    const activities = focus.activities.map((a) => `<div class="line"><span class="pill act">${ficEscape(a.kind || "Aktivitet")}</span><span class="txt">${ficEscape(a.text)}</span></div>`).join("");
-    const nothing = !items.length && !homework && !reminders && !activities;
+    for (const h of focus.homework) lines.push(this._renderHomework(h, false));
+    for (const r of focus.reminders) lines.push(this._line("husk", "Husk", ficEscape(r.tekst), false));
+    for (const a of focus.activities) {
+      const kind = a.kind || "Aktivitet";
+      lines.push(this._line("activity", kind, `<span class="kind">${ficEscape(kind)}</span> ${ficEscape(a.text)}`, false));
+    }
+    const today = lines.length
+      ? `<ul class="list">${lines.join("")}</ul>`
+      : `<p class="muted nothing">Ingen lektier eller aftaler</p>`;
 
     const hours = focus.hours
       ? `<span class="hours">${ficEscape(focus.hours)}</span>`
       : focus.noLessons
         ? `<span class="hours muted">Ingen undervisning</span>`
         : "";
+    const klasse = this._classLabel(child);
+    const meta = klasse || hours ? `<p class="meta">${klasse}${hours}</p>` : "";
 
-    const aheadHtml = row.ahead.map((day) => this._renderAheadDay(day)).join("");
-    let later = "";
-    if (row.later) {
-      later = `<div class="later">Senere: <strong>${ficEscape(row.later.summary)}</strong> · ${ficEscape(ficShortMonthDate(row.later.startDay))}</div>`;
+    let ahead = "";
+    if (cfg.days_ahead > 0) {
+      const days = row.ahead.map((day) => this._renderAheadDay(day)).join("");
+      const later = row.later
+        ? `<p class="later">Senere: <span class="ink">${ficEscape(row.later.summary)}</span> (${ficEscape(ficShortMonthDate(row.later.startDay))})</p>`
+        : "";
+      ahead = `
+        <div class="ahead">
+          <p class="colhead">Kommende dage</p>
+          ${days ? `<dl class="days">${days}</dl>` : `<p class="muted small">Ingen flere skoledage</p>`}
+          ${later}
+        </div>`;
     }
-    const aheadSection = cfg.days_ahead > 0
-      ? `<section class="ahead"><h3>Kommende dage</h3>${aheadHtml || `<div class="muted small">Ingen flere skoledage</div>`}${later}</section>`
-      : "";
 
     return `
-      <article class="child" style="--accent:${child.accent}">
-        <section class="focus">
-          <div class="child-head">
-            <span class="dot"></span>
-            <span class="child-name">${ficEscape(child.firstName)}</span>
-            ${this._classLabel(child)}
-            ${hours}
+      <section class="child c${child.index % FIC_ACCENT_COUNT}" aria-label="${ficEscape(child.firstName)}">
+        <div class="who">
+          <span class="initial" aria-hidden="true">${ficEscape(child.firstName.slice(0, 1))}</span>
+          <div class="who-text">
+            <h3>${ficEscape(child.firstName)}</h3>
+            ${meta}
           </div>
-          ${items.join("")}${homework}${reminders}${activities}
-          ${nothing ? `<div class="muted nothing">Ingen lektier eller aftaler</div>` : ""}
-        </section>
-        ${aheadSection}
-      </article>`;
+        </div>
+        <div class="today">${today}</div>
+        ${ahead}
+      </section>`;
   }
 
   _classLabel(child) {
@@ -457,32 +498,34 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
 
   _renderHomework(h, compact) {
     const done = !!h.completed;
+    const id = String(h.homework_id || "");
+    const pending = this._pending.has(id);
+    const failed = this._failed.has(id);
+    const subject = h.fag || "Lektie";
     const links = (h.links || []).filter((l) => l && l.url);
     const linkHtml = !compact && links.length
       ? `<span class="links">${links.map((l) => `<a href="${ficEscape(l.url)}" target="_blank" rel="noopener noreferrer">${ficEscape(l.tekst || "Link")}</a>`).join("")}</span>`
       : "";
+    const action = done ? `Markér ${subject} som ikke lavet` : `Markér ${subject} som lavet`;
+    const state = [done ? "done" : "", pending ? "pending" : "", failed ? "failed" : ""].filter(Boolean).join(" ");
     return `
-      <div class="line hw ${done ? "done" : ""}">
-        <button class="check" type="button" role="checkbox" aria-checked="${done}" data-hw="${ficEscape(h.homework_id)}" data-done="${done}" title="${done ? "Markér som ikke lavet" : "Markér som lavet"}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <span class="txt"><strong>${ficEscape(h.fag || "Lektie")}</strong> ${ficEscape(h.tekst || "")}${linkHtml}</span>
-      </div>`;
+      <li class="line hw${compact ? " sm" : ""}${state ? ` ${state}` : ""}">
+        <span class="lead"><button class="check" type="button" role="checkbox" aria-checked="${done}" aria-label="${ficEscape(action)}" title="${failed ? "Kunne ikke gemme. Prøv igen." : ficEscape(action)}"${pending ? ` aria-busy="true" disabled` : ""} data-hw="${ficEscape(id)}" data-done="${done}">${ficIcon("check")}</button></span>
+        <span class="txt"><span class="subject">${ficEscape(subject)}</span> ${ficEscape(h.tekst || "")}${linkHtml}</span>
+      </li>`;
   }
 
   _renderAheadDay(day) {
     const entries = [];
-    for (const ev of day.events) {
-      entries.push(`<div class="line sm"><span class="pill ${ev.isTrip ? "trip" : "event"}">${ev.isTrip ? "TUR" : "BEGIVENHED"}</span><span class="txt">${ficEscape(ev.summary)}</span></div>`);
-    }
-    for (const r of day.reminders) {
-      entries.push(`<div class="line sm"><span class="pill husk">HUSK</span><span class="txt">${ficEscape(r.tekst)}</span></div>`);
-    }
-    for (const h of day.homework) entries.push(this._renderHomework(h, true).replace('class="line hw', 'class="line sm hw'));
+    for (const ev of day.events) entries.push(this._eventLine(ev, true));
+    for (const r of day.reminders) entries.push(this._line("husk", "Husk", ficEscape(r.tekst), true));
+    for (const h of day.homework) entries.push(this._renderHomework(h, true));
     const shown = entries.slice(0, FIC_MAX_ITEMS_PER_DAY).join("");
-    const more = entries.length > FIC_MAX_ITEMS_PER_DAY ? `<div class="more">+${entries.length - FIC_MAX_ITEMS_PER_DAY} mere</div>` : "";
+    const more = entries.length > FIC_MAX_ITEMS_PER_DAY ? `<p class="more">og ${entries.length - FIC_MAX_ITEMS_PER_DAY} mere</p>` : "";
     return `
-      <div class="day">
-        <div class="day-label">${ficEscape(ficShortDay(day.iso))}</div>
-        <div class="day-items">${shown || `<span class="muted small">Ingen lektier</span>`}${more}</div>
+      <div class="day${shown ? "" : " quiet"}">
+        <dt>${ficEscape(ficShortDay(day.iso))}</dt>
+        <dd>${shown ? `<ul class="list">${shown}</ul>` : `<span class="muted">Ingen lektier</span>`}${more}</dd>
       </div>`;
   }
 
@@ -493,12 +536,12 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
       const total = rows.reduce((s, r) => s + r.unread, 0);
       const withMsg = rows.filter((r) => r.firstUnread);
       if (total > 0) {
-        const chips = withMsg
-          .map((r) => `<span class="chip" style="--accent:${r.child.accent}"><span class="dot"></span><span class="chip-name">${ficEscape(r.child.firstName)}</span> ${ficEscape(r.firstUnread.subject || "")}</span>`)
+        const items = withMsg
+          .map((r) => `<li class="msg c${r.child.index % FIC_ACCENT_COUNT}"><span class="initial sm" aria-hidden="true">${ficEscape(r.child.firstName.slice(0, 1))}</span><span class="txt"><span class="sr">${ficEscape(r.child.firstName)}: </span>${ficEscape(r.firstUnread.subject || "")}</span></li>`)
           .join("");
-        parts.push(`<div class="foot-group"><span class="mail">✉ ${total} ${total === 1 ? "ulæst" : "ulæste"}</span>${chips}</div>`);
+        parts.push(`<div class="foot-block"><h3 class="foot-head">${total} ${total === 1 ? "ulæst besked" : "ulæste beskeder"}</h3><ul class="list">${items}</ul></div>`);
       } else if (rows.some((r) => r.child.entities.messages)) {
-        parts.push(`<div class="foot-group muted">✉ Ingen ulæste beskeder</div>`);
+        parts.push(`<div class="foot-block"><p class="muted">Ingen ulæste beskeder</p></div>`);
       }
     }
     if (cfg.show_monthly_plan) {
@@ -508,13 +551,14 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
         for (const pdf of r.pdfs) {
           if (!pdf || !pdf.pdf_path || seen.has(pdf.pdf_path)) continue;
           seen.add(pdf.pdf_path);
-          const label = rows.length > 1 ? `${pdf.title || pdf.kind || "Månedsplan"} · ${r.child.firstName}` : pdf.title || pdf.kind || "Månedsplan";
-          links.push(`<button type="button" class="pdf" data-pdf="${ficEscape(pdf.pdf_path)}" style="--accent:${r.child.accent}">📄 ${ficEscape(label)}</button>`);
+          const title = pdf.title || pdf.kind || "Månedsplan";
+          const who = rows.length > 1 ? ` <span class="muted">(${ficEscape(r.child.firstName)})</span>` : "";
+          links.push(`<li><button type="button" class="pdf" data-pdf="${ficEscape(pdf.pdf_path)}">${ficIcon("pdf")}<span>${ficEscape(title)}${who}</span></button></li>`);
         }
       }
-      if (links.length) parts.push(`<div class="foot-group">${links.join("")}</div>`);
+      if (links.length) parts.push(`<div class="foot-block"><h3 class="foot-head">Månedsplaner</h3><ul class="pdfs">${links.join("")}</ul></div>`);
     }
-    return parts.length ? `<footer>${parts.join("")}</footer>` : "";
+    return parts.length ? `<footer class="foot">${parts.join("")}</footer>` : "";
   }
 
   _shell(inner) {
@@ -530,11 +574,22 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
     if (check && this._hass) {
       const id = check.dataset.hw;
       const done = check.dataset.done === "true";
+      if (this._pending.has(id)) return;
       this._optimistic.set(id, !done);
+      this._pending.add(id);
+      this._failed.delete(id);
       this._render();
       Promise.resolve(this._hass.callService("foraeldreintra", done ? "mark_homework_undone" : "mark_homework_done", { homework_id: id }))
         .catch(() => {
           this._optimistic.delete(id);
+          this._failed.add(id);
+          setTimeout(() => {
+            this._failed.delete(id);
+            this._render();
+          }, 5000);
+        })
+        .finally(() => {
+          this._pending.delete(id);
           this._render();
         });
       return;
@@ -566,101 +621,155 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
 }
 
 const FIC_STYLE = `
-  :host { display: block; }
+  /* Hallmark · shape: app screen · genre: editorial · theme: brand (Home Assistant theme variables) · redesign: full
+   * paper: the HA card background · accent: one per child, on its initial and its checkboxes only · display: HA body face · body: HA body face
+   * nav: kept (the HA dashboard) · signature: the family ledger, one row per child with tomorrow beside the days ahead · states: default, hover, focus, active, pending, failed, done, empty
+   * axes: ha/ha/per-child · posture: ledger · contrast: pass · v2.0.0 */
+  /* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · weakest: V, a dashboard card has little room for a voice; the ledger rows and the initials carry it */
+  /* Hallmark · note · :host is this card's :root (shadow DOM); html and body belong to the Home Assistant document */
+  :host {
+    --fic-ink: var(--primary-text-color, #1d2125);
+    --fic-muted: var(--secondary-text-color, #5b626b);
+    --fic-rule: var(--divider-color, #e2e4e7);
+    --fic-paper: var(--ha-card-background, var(--card-background-color, #fcfcfb));
+    --fic-paper-2: color-mix(in srgb, var(--fic-ink) 6%, var(--fic-paper));
+    --fic-focus: var(--primary-color, #2d6a8f);
+    --fic-link: var(--primary-color, #2d6a8f);
+    --fic-warn: var(--warning-color, #a86500);
+    --fic-error: var(--error-color, #b3261e);
+    --fic-on-accent: #fbfbf9;
+    --fic-accent-0: #2d6a8f;
+    --fic-accent-1: #a5562a;
+    --fic-accent-2: #2e7458;
+    --fic-accent-3: #7a4a8c;
+    --fic-accent-4: #a33f57;
+    --fic-accent-5: #63682a;
+    --fic-font: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, system-ui, sans-serif));
+    --fic-text-xs: 12.5px;
+    --fic-text-sm: 13.5px;
+    --fic-text: 15px;
+    --fic-text-md: 17px;
+    --fic-text-lg: 21px;
+    --fic-radius: 8px;
+    --fic-dur: 120ms;
+    display: block;
+  }
   ha-card {
-    --fic-text: var(--primary-text-color, #212121);
-    --fic-muted: var(--secondary-text-color, #5f6368);
-    --fic-line: var(--divider-color, #e0e0e0);
-    --fic-bg: var(--card-background-color, #fff);
-    --fic-warn: var(--warning-color, #d98200);
-    --fic-error: var(--error-color, #db4437);
-    display: block; padding: 20px 20px 16px; box-sizing: border-box;
-    color: var(--fic-text); background: var(--fic-bg);
-    font-family: var(--paper-font-body1_-_font-family, "Roboto", system-ui, sans-serif);
-    line-height: 1.4;
+    display: block; box-sizing: border-box; padding: 20px 24px 16px;
+    color: var(--fic-ink); background: var(--fic-paper);
+    font-family: var(--fic-font); font-size: var(--fic-text); line-height: 1.45;
   }
-  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
-  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fic-muted); }
-  h1 { margin: 2px 0 0; font-size: 26px; font-weight: 500; line-height: 1.15; }
-  .narrow header { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .narrow .updated { order: -1; padding: 0; }
-  .updated { font-size: 12px; color: var(--fic-muted); white-space: nowrap; padding-bottom: 4px; }
-  .rows { display: flex; flex-direction: column; gap: 12px; }
-  .child {
-    --tint: color-mix(in srgb, var(--accent) 7%, var(--fic-bg));
-    display: grid; grid-template-columns: 1fr; gap: 14px 24px;
-    padding: 14px 16px 14px 18px; border-radius: 12px;
-    background: var(--tint); border: 1px solid var(--fic-line); border-left: 5px solid var(--accent);
-  }
-  .wide .child { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-  .wide .child .ahead { border-left: 1px solid var(--fic-line); padding-left: 24px; }
-  .narrow .child .ahead { border-top: 1px solid var(--fic-line); padding-top: 12px; }
-  .child-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 8px; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); flex: none; align-self: center; }
-  .child-name { font-size: 18px; font-weight: 600; }
-  .class { font-size: 13px; color: var(--fic-muted); }
-  .hours { margin-left: auto; font-size: 14px; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .c0 { --accent: var(--fic-accent-0); } .c1 { --accent: var(--fic-accent-1); } .c2 { --accent: var(--fic-accent-2); }
+  .c3 { --accent: var(--fic-accent-3); } .c4 { --accent: var(--fic-accent-4); } .c5 { --accent: var(--fic-accent-5); }
+  h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .muted { color: var(--fic-muted); }
-  .small { font-size: 13px; }
-  .nothing { padding: 4px 0; font-size: 14px; }
-  h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fic-muted); }
-  .line { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; font-size: 15px; }
-  .line.sm { font-size: 13.5px; padding: 2px 0; gap: 8px; }
-  .txt { min-width: 0; overflow-wrap: anywhere; }
-  .links { display: block; }
-  .links a { color: var(--primary-color, #03a9f4); font-size: 13px; margin-right: 10px; }
-  .hw.done .txt { text-decoration: line-through; color: var(--fic-muted); }
+
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; padding-bottom: 16px; }
+  h2 { font-size: var(--fic-text-lg); font-weight: 500; line-height: 1.2; text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
+  .sub { color: var(--fic-muted); font-size: var(--fic-text-sm); margin-top: 4px; }
+  .updated { color: var(--fic-muted); font-size: var(--fic-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .ledger { border-top: 1px solid var(--fic-rule); }
+  .colheads { display: none; }
+  .child { display: grid; gap: 12px 24px; padding: 16px 0; border-bottom: 1px solid var(--fic-rule); }
+  .wide .colheads, .wide .child { grid-template-columns: minmax(8rem, 10rem) minmax(0, 1.15fr) minmax(0, 1fr); }
+  .wide .colheads { display: grid; gap: 0 24px; padding-top: 12px; color: var(--fic-muted); font-size: var(--fic-text-xs); }
+  .wide .ahead .colhead { display: none; }
+  .wide .colheads + .child { padding-top: 8px; }
+
+  .who { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+  .initial {
+    flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--fic-radius);
+    background: var(--accent); color: var(--fic-on-accent); font-weight: 600; font-size: var(--fic-text);
+  }
+  .initial.sm { width: 22px; height: 22px; border-radius: 6px; font-size: var(--fic-text-xs); }
+  .who-text { min-width: 0; }
+  h3 { font-size: var(--fic-text-md); font-weight: 600; line-height: 1.2; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 4px; color: var(--fic-muted); font-size: var(--fic-text-sm); font-variant-numeric: tabular-nums; }
+  .wide .meta { flex-direction: column; }
+  .hours { color: var(--fic-ink); }
+  .hours.muted { color: var(--fic-muted); }
+
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .line { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .line .lead { display: inline-grid; place-items: center; height: 22px; color: var(--fic-muted); }
+  .line .icon { width: 17px; height: 17px; }
+  .line.warn .lead, .line.warn .txt { color: var(--fic-warn); }
+  .txt { min-width: 0; overflow-wrap: anywhere; padding-top: 1px; }
+  .subject, .kind { font-weight: 600; }
+  .nothing { padding-top: 1px; }
+  .links { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font-size: var(--fic-text-sm); }
+  .links a { color: var(--fic-link); text-underline-offset: 2px; }
+  .links a:hover { text-decoration-thickness: 2px; }
+  .links a:focus-visible { outline: 2px solid var(--fic-focus); outline-offset: 2px; border-radius: 2px; }
+
   .check {
-    flex: none; width: 20px; height: 20px; margin: 1px 0 0; padding: 0; cursor: pointer;
-    border: 2px solid var(--accent); border-radius: 6px; background: transparent; color: transparent;
-    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; padding: 0; margin: 0; cursor: pointer; position: relative;
+    display: inline-grid; place-items: center; box-sizing: border-box;
+    border: 2px solid color-mix(in srgb, var(--accent) 72%, var(--fic-ink)); border-radius: 6px;
+    background: transparent; color: transparent;
+    transition: background-color var(--fic-dur) ease-out, transform var(--fic-dur) ease-out;
   }
-  .check svg { width: 14px; height: 14px; }
-  .check:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-  .check:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
-  .sm .check { width: 16px; height: 16px; border-width: 1.5px; border-radius: 5px; margin-top: 2px; }
-  .sm .check svg { width: 11px; height: 11px; }
-  .hw.done .check { background: var(--accent); color: #fff; }
-  .pill {
-    flex: none; display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 999px;
-    font-size: 10.5px; font-weight: 700; letter-spacing: .06em; line-height: 16px; text-transform: uppercase;
-    border: 1px solid currentColor;
+  .check::after { content: ""; position: absolute; inset: -11px; }
+  .check .icon { width: 15px; height: 15px; stroke-width: 3; }
+  .check:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .check:active { transform: scale(0.92); }
+  .check:focus-visible { outline: 2px solid var(--fic-focus); outline-offset: 2px; }
+  .check:disabled { cursor: progress; opacity: 0.6; }
+  .hw.done .check { background: var(--accent); border-color: var(--accent); color: var(--fic-on-accent); }
+  .hw.done .txt { color: var(--fic-muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--fic-muted) 60%, transparent); }
+  .hw.failed .check { border-color: var(--fic-error); }
+  .hw.failed .txt::after { content: "Kunne ikke gemme"; display: block; color: var(--fic-error); font-size: var(--fic-text-xs); }
+
+  .colhead { color: var(--fic-muted); font-size: var(--fic-text-xs); margin-bottom: 8px; }
+  .narrow .ahead { padding-top: 12px; border-top: 1px solid var(--fic-rule); }
+  .days { display: flex; flex-direction: column; gap: 8px; }
+  .day { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: 8px; font-size: var(--fic-text-sm); }
+  .day dt { font-weight: 600; padding-top: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .day.quiet dt { color: var(--fic-muted); font-weight: 500; }
+  .day dd .muted { display: inline-block; padding-top: 2px; }
+  .line.sm { grid-template-columns: 20px minmax(0, 1fr); gap: 8px; }
+  .line.sm .lead { height: 20px; }
+  .line.sm .icon { width: 15px; height: 15px; }
+  .line.sm .check { width: 18px; height: 18px; border-radius: 5px; }
+  .line.sm .check .icon { width: 12px; height: 12px; }
+  .line.sm .check::after { inset: -13px; }
+  .line.sm .txt { padding-top: 0; }
+  .more { color: var(--fic-muted); font-size: var(--fic-text-xs); margin: 4px 0 0 28px; }
+  .later { margin-top: 12px; color: var(--fic-muted); font-size: var(--fic-text-sm); }
+  .later .ink { color: var(--fic-ink); }
+
+  .foot { display: grid; gap: 16px 24px; padding-top: 16px; }
+  .wide .foot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .foot-head { font-size: var(--fic-text-sm); font-weight: 600; margin-bottom: 8px; }
+  .msg { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; align-items: start; font-size: var(--fic-text-sm); }
+  .msg .txt { padding-top: 2px; }
+  .pdfs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pdf {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; cursor: pointer;
+    border: 1px solid var(--fic-rule); border-radius: var(--fic-radius); background: transparent;
+    color: var(--fic-ink); font: inherit; font-size: var(--fic-text-sm);
+    transition: background-color var(--fic-dur) ease-out, transform var(--fic-dur) ease-out;
   }
-  .pill.event { color: var(--accent); }
-  .pill.trip { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-  .pill.husk { color: var(--fic-warn); }
-  .pill.act { color: var(--fic-muted); }
-  .pill.warn { color: var(--fic-error); background: color-mix(in srgb, var(--fic-error) 12%, transparent); }
-  .day { display: grid; grid-template-columns: 52px 1fr; gap: 8px; padding: 6px 0; border-top: 1px dashed var(--fic-line); }
-  .day:first-of-type { border-top: 0; padding-top: 0; }
-  h3 + .day { border-top: 0; padding-top: 0; }
-  .day-label { font-size: 13px; font-weight: 600; padding-top: 2px; white-space: nowrap; }
-  .day-items { min-width: 0; }
-  .more { font-size: 12px; color: var(--fic-muted); padding: 2px 0 0 24px; }
-  .later { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--fic-line); font-size: 13px; color: var(--fic-muted); }
-  .later strong { color: var(--fic-text); font-weight: 500; }
-  footer { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--fic-line); display: flex; flex-direction: column; gap: 8px; }
-  .foot-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; }
-  .mail { font-weight: 600; margin-right: 4px; }
-  .chip, .pdf {
-    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-    border: 1px solid var(--fic-line); background: transparent; color: var(--fic-text);
-    font: inherit; font-size: 13px;
+  .pdf .icon { width: 16px; height: 16px; color: var(--fic-muted); }
+  .pdf:hover { background: var(--fic-paper-2); }
+  .pdf:active { transform: translateY(1px); }
+  .pdf:focus-visible { outline: 2px solid var(--fic-focus); outline-offset: 2px; }
+  .pdf:disabled { opacity: 0.5; cursor: default; }
+  .empty { padding: 24px 0; color: var(--fic-muted); }
+
+  .compact { padding: 12px 16px 8px; }
+  .compact .top { padding-bottom: 8px; }
+  .compact .child { padding: 8px 0; gap: 8px 20px; }
+  .compact .list { gap: 4px; }
+  .compact .days { gap: 4px; }
+  .compact .foot { padding-top: 8px; }
+  @media (prefers-reduced-motion: reduce) {
+    .check, .pdf { transition: none; }
+    .check:active, .pdf:active { transform: none; }
   }
-  .chip-name { font-weight: 600; }
-  .pdf { cursor: pointer; }
-  .pdf:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  .empty { padding: 24px 8px; text-align: center; color: var(--fic-muted); }
-  .compact { padding: 12px 12px 10px; }
-  .compact h1 { font-size: 21px; }
-  .compact header { margin-bottom: 10px; }
-  .compact .rows { gap: 8px; }
-  .compact .child { padding: 8px 12px 8px 14px; gap: 8px 18px; }
-  .compact .line { padding: 2px 0; font-size: 14px; }
-  .compact .line.sm { font-size: 13px; padding: 1px 0; }
-  .compact .day { padding: 3px 0; }
-  .compact .child-head { margin-bottom: 4px; }
-  .compact footer { margin-top: 10px; padding-top: 8px; }
 `;
 
 if (!customElements.get("foraeldreintra-family-card")) {

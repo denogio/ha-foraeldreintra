@@ -1152,7 +1152,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "timetable",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -2557,7 +2557,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "timetable",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -4210,7 +4210,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "timetable",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
   }
  },
@@ -4239,7 +4239,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "school_calendar",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -4276,7 +4276,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "school_calendar",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -4313,7 +4313,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "school_calendar",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
   }
  },
@@ -4363,7 +4363,7 @@
     "location": null
    },
    {
-    "summary": "SFO: Lukket – juleferie",
+    "summary": "SFO: Lukket, juleferie",
     "start": "2026-12-18",
     "end": "2026-12-19",
     "all_day": true,
@@ -4374,7 +4374,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "monthly_plan_calendar",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -4424,7 +4424,7 @@
     "location": null
    },
    {
-    "summary": "Klub: Lukket – juleferie",
+    "summary": "Klub: Lukket, juleferie",
     "start": "2026-12-18",
     "end": "2026-12-19",
     "all_day": true,
@@ -4435,7 +4435,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "monthly_plan_calendar",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -4449,29 +4449,8 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "monthly_plan_calendar",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
-  }
- },
- "event.foraeldreintra_nyt": {
-  "state": "unknown",
-  "attributes": {
-   "event_types": [
-    "new_homework",
-    "new_weekplan_task",
-    "new_message",
-    "new_monthly_plan",
-    "new_school_event"
-   ],
-   "event_type": null,
-   "icon": "mdi:bell-badge-outline",
-   "friendly_name": "ForældreIntra Nyt"
-  },
-  "registry": {
-   "platform": "foraeldreintra",
-   "translation_key": "new_item",
-   "device_id": "dbd76d841054887fdf2395b0e3bed8af",
-   "device_name": "ForældreIntra"
   }
  },
  "sensor.foraeldreintra_lektier_alle": {
@@ -4532,15 +4511,15 @@
      "barn": "Lars Bøgh",
      "dato": "2026-12-16",
      "fag": "Tysk",
-     "tekst": "Øv præsentationen af dig selv – 1 minut.",
-     "tekst_linjer": "Øv præsentationen af dig selv – 1 minut.",
+     "tekst": "Øv præsentationen af dig selv på 1 minut.",
+     "tekst_linjer": "Øv præsentationen af dig selv på 1 minut.",
      "links": [],
      "title": "",
      "keyword_match": "",
      "weekplan_day": "",
      "weekplan_date": "",
      "source": null,
-     "homework_id": "1762929472c7fe23",
+     "homework_id": "58ff2e738209d260",
      "completed": false
     },
     {
@@ -4636,14 +4615,14 @@
      "completed": false
     }
    ],
-   "markdown": "# Onsdag d.16. december 2026\n\n\n## Anna Bøgh\n\n**Dansk**  \nLæs 15 minutter i læsebogen og tegn det, du har læst.\n\n\n## Jonas Bøgh\n\n**Engelsk**  \nLær de 10 gloser om vinter.\n\n**Matematik**  \nGør 7-tabellen færdig på arket.\n- [7-tabellen.pdf](https://demo.m.skoleintra.dk/file/1/7-tabellen.pdf)\n\n\n## Lars Bøgh\n\n**Tysk**  \nØv præsentationen af dig selv – 1 minut.\n\n<hr>\n\n# Torsdag d.17. december 2026\n\n\n## Anna Bøgh\n\n**Matematik**  \nArbejdsbog side 24-25.\nLektie: Øv tælleremsen til torsdag.\n*(Kilde: ugeplan)*\n\n\n## Lars Bøgh\n\n**Dansk**  \nAflever novelleanalysen på Classroom.\n\n<hr>\n\n# Fredag d.18. december 2026\n\n\n## Anna Bøgh\n\n**Dansk**  \nLektie: Læs 'Mis med de blå øjne' til fredag.\n*(Kilde: ugeplan)*\n\n\n## Jonas Bøgh\n\n**Natur/teknologi**  \nSvar på spørgsmålene på side 12.\n\n<hr>\n\n# Mandag d.21. december 2026\n\n\n## Lars Bøgh\n\n**Matematik**  \nOpgave 4.1-4.8 i Kontext.",
+   "markdown": "# Onsdag d.16. december 2026\n\n\n## Anna Bøgh\n\n**Dansk**  \nLæs 15 minutter i læsebogen og tegn det, du har læst.\n\n\n## Jonas Bøgh\n\n**Engelsk**  \nLær de 10 gloser om vinter.\n\n**Matematik**  \nGør 7-tabellen færdig på arket.\n- [7-tabellen.pdf](https://demo.m.skoleintra.dk/file/1/7-tabellen.pdf)\n\n\n## Lars Bøgh\n\n**Tysk**  \nØv præsentationen af dig selv på 1 minut.\n\n<hr>\n\n# Torsdag d.17. december 2026\n\n\n## Anna Bøgh\n\n**Matematik**  \nArbejdsbog side 24-25.\nLektie: Øv tælleremsen til torsdag.\n*(Kilde: ugeplan)*\n\n\n## Lars Bøgh\n\n**Dansk**  \nAflever novelleanalysen på Classroom.\n\n<hr>\n\n# Fredag d.18. december 2026\n\n\n## Anna Bøgh\n\n**Dansk**  \nLektie: Læs 'Mis med de blå øjne' til fredag.\n*(Kilde: ugeplan)*\n\n\n## Jonas Bøgh\n\n**Natur/teknologi**  \nSvar på spørgsmålene på side 12.\n\n<hr>\n\n# Mandag d.21. december 2026\n\n\n## Lars Bøgh\n\n**Matematik**  \nOpgave 4.1-4.8 i Kontext.",
    "icon": "mdi:book-open-page-variant",
    "friendly_name": "ForældreIntra Lektier (alle)"
   },
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "homework_all",
-   "device_id": "dbd76d841054887fdf2395b0e3bed8af",
+   "device_id": "98b22f96eb33922929ed1221f7bfb7cd",
    "device_name": "ForældreIntra"
   }
  },
@@ -4725,7 +4704,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "homework",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -5978,7 +5957,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "timetable",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -6118,7 +6097,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "weekplan",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -6219,7 +6198,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "weekplan_tasks",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -6268,7 +6247,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "messages",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -6285,7 +6264,7 @@
      "year": 2026,
      "month": 12,
      "file_name": "SFO-december.pdf",
-     "pdf_path": "/api/foraeldreintra/01M9X1REJ0Y56R6QWC1QHBGV41/pdf/c8e9a77ad72980f9"
+     "pdf_path": "/api/foraeldreintra/01M9X1REJ0FF4Z0TZ94JRWTMCZ/pdf/c8e9a77ad72980f9"
     }
    ],
    "upcoming": [
@@ -6331,7 +6310,7 @@
       {
        "kind": "SFO",
        "activities": [
-        "Lukket – juleferie"
+        "Lukket, juleferie"
        ],
        "extra": []
       }
@@ -6345,7 +6324,7 @@
      "year": 2026,
      "month": 12,
      "file_name": "SFO-december.pdf",
-     "pdf_path": "/api/foraeldreintra/01M9X1REJ0Y56R6QWC1QHBGV41/pdf/c8e9a77ad72980f9",
+     "pdf_path": "/api/foraeldreintra/01M9X1REJ0FF4Z0TZ94JRWTMCZ/pdf/c8e9a77ad72980f9",
      "message_subject": "SFO december",
      "sender": "SFO",
      "sent": "",
@@ -6389,9 +6368,9 @@
       {
        "date": "2026-12-18",
        "weekday": "Fredag",
-       "text": "Lukket – juleferie",
+       "text": "Lukket, juleferie",
        "activities": [
-        "Lukket – juleferie"
+        "Lukket, juleferie"
        ],
        "extra": []
       }
@@ -6406,7 +6385,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "monthly_plan",
-   "device_id": "c1c2e57d0c11206c3a03dcea276f1d74",
+   "device_id": "76af66dff527655b7a81b0b1be57cf2b",
    "device_name": "ForældreIntra Anna Bøgh"
   }
  },
@@ -6476,7 +6455,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "homework",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -7989,7 +7968,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "timetable",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -8010,7 +7989,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "weekplan",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -8028,7 +8007,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "weekplan_tasks",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -8077,7 +8056,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "messages",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -8094,7 +8073,7 @@
      "year": 2026,
      "month": 12,
      "file_name": "Klub-december.pdf",
-     "pdf_path": "/api/foraeldreintra/01M9X1REJ0Y56R6QWC1QHBGV41/pdf/69d3d7b7abd2974d"
+     "pdf_path": "/api/foraeldreintra/01M9X1REJ0FF4Z0TZ94JRWTMCZ/pdf/69d3d7b7abd2974d"
     }
    ],
    "upcoming": [
@@ -8140,7 +8119,7 @@
       {
        "kind": "Klub",
        "activities": [
-        "Lukket – juleferie"
+        "Lukket, juleferie"
        ],
        "extra": []
       }
@@ -8154,7 +8133,7 @@
      "year": 2026,
      "month": 12,
      "file_name": "Klub-december.pdf",
-     "pdf_path": "/api/foraeldreintra/01M9X1REJ0Y56R6QWC1QHBGV41/pdf/69d3d7b7abd2974d",
+     "pdf_path": "/api/foraeldreintra/01M9X1REJ0FF4Z0TZ94JRWTMCZ/pdf/69d3d7b7abd2974d",
      "message_subject": "Klub december",
      "sender": "Klub",
      "sent": "",
@@ -8198,9 +8177,9 @@
       {
        "date": "2026-12-18",
        "weekday": "Fredag",
-       "text": "Lukket – juleferie",
+       "text": "Lukket, juleferie",
        "activities": [
-        "Lukket – juleferie"
+        "Lukket, juleferie"
        ],
        "extra": []
       }
@@ -8215,7 +8194,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "monthly_plan",
-   "device_id": "01c40823c711a5af46390c0fe792a4b8",
+   "device_id": "ab6ae69cf6a7985fad9582765ce7c563",
    "device_name": "ForældreIntra Jonas Bøgh"
   }
  },
@@ -8227,15 +8206,15 @@
      "barn": "Lars Bøgh",
      "dato": "2026-12-16",
      "fag": "Tysk",
-     "tekst": "Øv præsentationen af dig selv – 1 minut.",
-     "tekst_linjer": "Øv præsentationen af dig selv – 1 minut.",
+     "tekst": "Øv præsentationen af dig selv på 1 minut.",
+     "tekst_linjer": "Øv præsentationen af dig selv på 1 minut.",
      "links": [],
      "title": "",
      "keyword_match": "",
      "weekplan_day": "",
      "weekplan_date": "",
      "source": null,
-     "homework_id": "1762929472c7fe23",
+     "homework_id": "58ff2e738209d260",
      "completed": false
     },
     {
@@ -8273,14 +8252,14 @@
    "klasse": "6A",
    "weekplan_derived_homework_enabled": true,
    "weekplan_derived_homework_keywords": [],
-   "markdown": "# Onsdag d.16. december 2026\n\n\n## Lars Bøgh\n\n**Tysk**  \nØv præsentationen af dig selv – 1 minut.\n\n<hr>\n\n# Torsdag d.17. december 2026\n\n\n## Lars Bøgh\n\n**Dansk**  \nAflever novelleanalysen på Classroom.\n\n<hr>\n\n# Mandag d.21. december 2026\n\n\n## Lars Bøgh\n\n**Matematik**  \nOpgave 4.1-4.8 i Kontext.",
+   "markdown": "# Onsdag d.16. december 2026\n\n\n## Lars Bøgh\n\n**Tysk**  \nØv præsentationen af dig selv på 1 minut.\n\n<hr>\n\n# Torsdag d.17. december 2026\n\n\n## Lars Bøgh\n\n**Dansk**  \nAflever novelleanalysen på Classroom.\n\n<hr>\n\n# Mandag d.21. december 2026\n\n\n## Lars Bøgh\n\n**Matematik**  \nOpgave 4.1-4.8 i Kontext.",
    "icon": "mdi:book-account",
    "friendly_name": "ForældreIntra Lars Bøgh Lektier"
   },
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "homework",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
   }
  },
@@ -10053,7 +10032,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "timetable",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
   }
  },
@@ -10074,7 +10053,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "weekplan",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
   }
  },
@@ -10092,7 +10071,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "weekplan_tasks",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
   }
  },
@@ -10100,13 +10079,13 @@
   "state": "1",
   "attributes": {
    "barn": "Lars Bøgh",
-   "seneste_emne": "Lejrskole – pakkeliste",
+   "seneste_emne": "Pakkeliste til lejrskolen",
    "seneste_afsender": "Mette Madsen",
    "seneste_dato": "15. dec.",
    "conversations": [
     {
      "thread_id": "31",
-     "subject": "Lejrskole – pakkeliste",
+     "subject": "Pakkeliste til lejrskolen",
      "latest_message_id": 310,
      "date_text": "15. dec.",
      "sender": "Mette Madsen",
@@ -10141,7 +10120,7 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "messages",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
   }
  },
@@ -10160,8 +10139,29 @@
   "registry": {
    "platform": "foraeldreintra",
    "translation_key": "monthly_plan",
-   "device_id": "5ec8071b544f8dc2192540b8f9a419ff",
+   "device_id": "250d8bb2d009593c80439348da2aeee0",
    "device_name": "ForældreIntra Lars Bøgh"
+  }
+ },
+ "event.foraeldreintra_nyt": {
+  "state": "unknown",
+  "attributes": {
+   "event_types": [
+    "new_homework",
+    "new_weekplan_task",
+    "new_message",
+    "new_monthly_plan",
+    "new_school_event"
+   ],
+   "event_type": null,
+   "icon": "mdi:bell-badge-outline",
+   "friendly_name": "ForældreIntra Nyt"
+  },
+  "registry": {
+   "platform": "foraeldreintra",
+   "translation_key": "new_item",
+   "device_id": "98b22f96eb33922929ed1221f7bfb7cd",
+   "device_name": "ForældreIntra"
   }
  }
 }
