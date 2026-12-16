@@ -2,6 +2,18 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.3.0
+
+### Nyt
+
+- **Markér som læst** i en åben besked på beskedkortet. Beskeden markeres som læst på ForældreIntra, og antallet af ulæste falder med det samme. Bagefter kan den markeres som ulæst igen. En besked, der er sendt til flere af børnene, markeres for dem alle. Det er det eneste, integrationen ændrer hos skolen, og det sker kun, når du trykker på knappen.
+- **Tjenesten `foraeldreintra.mark_message_read`** med `thread_id` og valgfrit `read: false` for at markere som ulæst. Kun for administratorer.
+- **Vælg børn** øverst på beskedkortet: **Alle børn** eller et eller flere børn ud fra deres forbogstav. Valget huskes på den enhed, du bruger, og antallet af ulæste følger de valgte børn.
+
+### Ændret
+
+- Kræver biblioteket `foraeldreintra` 0.2.0, som kan markere beskeder som læst.
+
 ## 3.2.3
 
 ### Rettet
@@ -93,6 +105,18 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.3.0
+
+### New
+
+- **Markér som læst** (mark as read) in an open message on the messages card. The message is marked as read at ForældreIntra and the unread count drops at once. It can be marked as unread again afterwards. A message sent to several of your children is marked for all of them. This is the only thing the integration changes at the school, and only when you press the button.
+- **The `foraeldreintra.mark_message_read` service** with `thread_id` and an optional `read: false` to mark as unread. Administrators only.
+- **Choose children** at the top of the messages card: **Alle børn** (all children) or one or more children by their initial. The choice is remembered on the device you use, and the unread count follows the chosen children.
+
+### Changed
+
+- Requires the `foraeldreintra` library 0.2.0, which can mark messages as read.
 
 ## 3.2.3
 

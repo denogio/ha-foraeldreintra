@@ -19,7 +19,7 @@
     "foraeldreintra"
   ],
   "requirements": [
-    "foraeldreintra[pdf]@https://github.com/denogio/foraeldreintra/releases/download/v0.1.1/foraeldreintra-0.1.1-py3-none-any.whl"
+    "foraeldreintra[pdf]@https://github.com/denogio/foraeldreintra/releases/download/v0.2.0/foraeldreintra-0.2.0-py3-none-any.whl"
   ],
-  "version": "3.2.3"
+  "version": "3.3.0"
 }

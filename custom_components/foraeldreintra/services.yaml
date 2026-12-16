@@ -48,3 +48,27 @@ get_message:
       required: false
       selector:
         text:
+
+mark_message_read:
+  name: Markér besked som læst
+  description: Markerer en tråd fra beskedlisten som læst (eller ulæst) på ForældreIntra, for hvert barn der har den. Det er det eneste, integrationen ændrer hos skolen. Kun for administratorer.
+  fields:
+    thread_id:
+      name: Tråd-ID
+      description: Trådens ID. Står i beskedsensorens conversations-attribut og i new_message-hændelsen.
+      required: true
+      selector:
+        text:
+    read:
+      name: Læst
+      description: Slå fra for at markere tråden som ulæst igen.
+      required: false
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      name: Config entry ID
+      description: Valgfrit. Bruges hvis du har mere end én Foraeldreintra-integration.
+      required: false
+      selector:
+        text:

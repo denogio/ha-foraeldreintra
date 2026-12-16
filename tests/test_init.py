@@ -54,6 +54,7 @@ class FakeSchool:
             "102": [self._conv("2", "Månedsplan januar", "SFO", attachments=True)],
         }
         self.thread_calls = 0
+        self.marked: list[tuple[str, str, int, bool]] = []
         self.downloads: list[str] = []
         FakeSchool.instances.append(self)
 
@@ -63,6 +64,7 @@ class FakeSchool:
             thread_id=thread, subject=subject, latest_message_id=int(thread) * 10,
             date_text="15. dec.", sender=sender, is_unread=unread,
             has_attachments=attachments, preview="Hej forældre",
+            latest_inbox_message_id=int(thread) * 10 - 1,
         )
 
     async def close(self):
@@ -154,6 +156,11 @@ class FakeSchool:
                 recipients=["1A"],
             )
         ]
+
+    async def mark_read(self, child, conversation, *, read=True):
+        self.marked.append(
+            (child.id, conversation.thread_id, conversation.latest_inbox_message_id, read)
+        )
 
     async def download(self, attachment):
         self.downloads.append(attachment.url)
@@ -331,7 +338,7 @@ async def test_cards_are_loaded_automatically(hass, enable_integration, school, 
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
-    assert any("foraeldreintra-family-card.js?v=3.2.3" in u for u in urls)
+    assert any("foraeldreintra-family-card.js?v=3.3.0" in u for u in urls)
     client_files = {u.split("?")[0].rsplit("/", 1)[-1] for u in urls}
     assert {"foraeldreintra-homework-card.js", "foraeldreintra-messages-card.js", "foraeldreintra-homework-card-editor.js"} <= client_files
 
@@ -416,3 +423,60 @@ async def test_get_message_service(hass, enable_integration, school, entry):
         await hass.services.async_call(
             DOMAIN, "get_message", {"thread_id": "999"}, blocking=True, return_response=True
         )
+
+
+async def test_mark_message_read_service(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    sensor = "sensor.foraeldreintra_anna_bogh_beskeder"
+    assert hass.states.get(sensor).state == "1"
+
+    await hass.services.async_call(DOMAIN, "mark_message_read", {"thread_id": "1"}, blocking=True)
+    await hass.async_block_till_done()
+    assert school.instances[-1].marked == [("101", "1", 9, True)]
+    state = hass.states.get(sensor)
+    assert state.state == "0"
+    assert state.attributes["conversations"][0]["is_unread"] is False
+    assert state.attributes["conversations"][0]["unread_count"] == 0
+
+    await hass.services.async_call(
+        DOMAIN, "mark_message_read", {"thread_id": "1", "read": False}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert school.instances[-1].marked[-1] == ("101", "1", 9, False)
+    assert hass.states.get(sensor).state == "1"
+    # The other child's list is left alone.
+    assert hass.states.get("sensor.foraeldreintra_jonas_bogh_beskeder").state == "0"
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "mark_message_read", {"thread_id": "999"}, blocking=True
+        )
+
+
+async def test_mark_message_read_marks_every_child_with_the_thread(
+    hass, enable_integration, school, entry
+):
+    await _setup(hass, entry)
+    fake = school.instances[-1]
+    fake.conversations_by_child["102"] = [fake._conv("1", "Juleklip", "Lise Lærer", unread=True)]
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    await coordinator.extras.async_refresh()
+    await hass.async_block_till_done()
+    await hass.services.async_call(DOMAIN, "mark_message_read", {"thread_id": "1"}, blocking=True)
+    assert sorted(m[0] for m in fake.marked) == ["101", "102"]
+    assert hass.states.get("sensor.foraeldreintra_jonas_bogh_beskeder").state == "0"
+
+
+async def test_mark_message_read_is_admin_only(
+    hass, enable_integration, school, entry, hass_read_only_user
+):
+    await _setup(hass, entry)
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "mark_message_read",
+            {"thread_id": "1"},
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    assert school.instances[-1].marked == []

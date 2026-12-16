@@ -215,6 +215,52 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._threads.popitem(last=False)
         return result
 
+    async def async_mark_read(self, thread_id: str, *, read: bool = True) -> list[str]:
+        """Mark a listed thread as read (or unread) at the school, for every child that has it.
+
+        This is the integration's only write to the school. The message sensors
+        change at once; the next poll confirms the state from the school.
+        Returns the names of the children whose thread was marked.
+        """
+        marked: list[str] = []
+        for child in self.children:
+            conv = self._conversation(child, thread_id)
+            if conv is None:
+                continue
+            await self.client.lib.mark_read(
+                child.to_lib(),
+                Conversation(
+                    thread_id=thread_id,
+                    subject=str(conv.get("subject") or ""),
+                    latest_message_id=int(conv.get("latest_message_id") or 0),
+                    date_text=str(conv.get("date_text") or ""),
+                    sender=str(conv.get("sender") or ""),
+                    latest_inbox_message_id=int(conv.get("latest_inbox_message_id") or 0),
+                ),
+                read=read,
+            )
+            marked.append(child.name)
+        if marked and self.data:
+            self.async_set_updated_data(self._with_read_state(thread_id, read, marked))
+        return marked
+
+    def _with_read_state(
+        self, thread_id: str, read: bool, children: list[str]
+    ) -> dict[str, Any]:
+        messages = dict(self.data.get("messages") or {})
+        for name in children:
+            messages[name] = [
+                {
+                    **c,
+                    "is_unread": not read,
+                    "unread_count": 0 if read else max(int(c.get("unread_count") or 0), 1),
+                }
+                if str(c.get("thread_id")) == thread_id
+                else c
+                for c in messages.get(name) or []
+            ]
+        return {**self.data, "messages": messages}
+
     async def async_find_thread(self, thread_id: str) -> dict[str, Any] | None:
         """Like async_get_thread, for whichever child has the thread."""
         for child in self.children:

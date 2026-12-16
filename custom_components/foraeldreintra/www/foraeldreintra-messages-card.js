@@ -8,7 +8,9 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.2.0";
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.3.0";
+// Which children the card shows is remembered per device, like the unread filter in HomeBase.
+const FIM_KIDS_STORAGE = "foraeldreintra.messages.children";
 
 const FIM_ACCENT_COUNT = 6;
 // Attachments open through HA's signed paths (auth/sign_path): a short lived
@@ -23,6 +25,7 @@ const FIM_ICONS = {
   chevron: '<path d="m6 9 6 6 6-6"/>', // chevron-down
   file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/>', // file-text
   mail: '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/> <rect x="2" y="4" width="20" height="16" rx="2"/>', // mail
+  check: '<path d="M20 6 9 17l-5-5"/>', // check
 };
 
 const fimIcon = (name) =>
@@ -57,6 +60,9 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     this._signature = "";
     this._open = new Set();
     this._unreadOnly = false;
+    this._kids = new Set(); // shown children (message sensor ids); empty means all
+    this._marking = new Map(); // row key -> "busy" | "error"
+    this._kept = new Set(); // rows marked as read here, kept in the unread list until closed
     this._threads = new Map(); // cache key -> { state: "loading" | "ok" | "error", data }
     this._signed = new Map(); // attachment path -> { url, at }
     this._signing = new Map();
@@ -80,6 +86,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       unread_only: c.unread_only === true,
     };
     this._unreadOnly = this._config.unread_only;
+    this._kids = new Set(this._loadKids());
     this._signature = "";
     this._render();
   }
@@ -135,12 +142,14 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
         const row = rows.get(key);
         if (row) {
           if (!row.children.some((ch) => ch.id === src.id)) row.children.push(src);
+          row.convs.push(c);
           row.unread = row.unread || !!c.is_unread;
           continue;
         }
         rows.set(key, {
           key: `${src.id}:${c.thread_id}`,
           conv: c,
+          convs: [c],
           children: [src],
           unread: !!c.is_unread,
           day: fimDateKey(c.date_text),
@@ -151,6 +160,47 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     const list = [...rows.values()];
     list.sort((a, b) => b.day - a.day || b.order - a.order);
     return list;
+  }
+
+  _loadKids() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(FIM_KIDS_STORAGE) || "[]");
+      return Array.isArray(saved) ? saved.map(String) : [];
+    } catch (_err) {
+      return [];
+    }
+  }
+
+  _saveKids() {
+    try {
+      window.localStorage.setItem(FIM_KIDS_STORAGE, JSON.stringify([...this._kids]));
+    } catch (_err) {
+      /* private mode: the choice lasts until the page is reloaded */
+    }
+  }
+
+  /** The children shown: the chosen ones that still exist, or all of them. */
+  _shownKids(sources) {
+    const chosen = sources.filter((s) => this._kids.has(s.id));
+    return chosen.length ? chosen : sources;
+  }
+
+  async _markRead(row, read) {
+    this._marking.set(row.key, "busy");
+    this._render(true);
+    const ids = [...new Set(row.convs.map((c) => String(c.thread_id)))];
+    try {
+      // The integration marks the thread for every child that has it.
+      for (const id of ids) {
+        await this._hass.callService("foraeldreintra", "mark_message_read", { thread_id: id, read });
+      }
+      this._marking.delete(row.key);
+      if (read) this._kept.add(row.key);
+      else this._kept.delete(row.key);
+    } catch (_err) {
+      this._marking.set(row.key, "error");
+    }
+    this._render(true);
   }
 
   _cacheKey(conv) {
@@ -188,26 +238,40 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     if (!force && signature === this._signature) return;
     this._signature = signature;
 
-    const focusKey = this.shadowRoot.activeElement && this.shadowRoot.activeElement.dataset
-      ? this.shadowRoot.activeElement.dataset.key
+    const active = this.shadowRoot.activeElement;
+    const focus = active && active.dataset
+      ? ["key", "mark", "kid"].map((k) => [k, active.dataset[k]]).find(([, v]) => v !== undefined)
       : null;
     const cfg = this._config;
     const multi = sources.length > 1;
-    const all = this._rows(sources);
-    // Counted over every message, not only the ones shown, so it matches the sensors.
+    const shown = this._shownKids(sources);
+    const shownIds = new Set(shown.map((s) => s.id));
+    const all = this._rows(sources).filter((r) => r.children.some((ch) => shownIds.has(ch.id)));
+    // Counted over every message of the children shown, not only the rows shown,
+    // so with all children it matches the sensors.
     const unread = all.filter((r) => r.unread).length;
-    const rows = (this._unreadOnly ? all.filter((r) => r.unread) : all).slice(0, cfg.limit);
+    // A thread you just marked as read stays in the unread list until you close it.
+    const rows = (this._unreadOnly ? all.filter((r) => r.unread || this._kept.has(r.key)) : all).slice(0, cfg.limit);
     const filter = admin && sources.length && (unread || this._unreadOnly)
       ? `<div class="filter" role="group" aria-label="Vis beskeder">
           <button type="button" class="seg" data-filter="all" aria-pressed="${!this._unreadOnly}">Alle</button>
           <button type="button" class="seg" data-filter="unread" aria-pressed="${this._unreadOnly}">Ulæste <span class="count">${unread}</span></button>
         </div>`
       : "";
-    const head = cfg.title || filter
-      ? `<div class="top">${cfg.title ? `<h2>${fimEscape(cfg.title)}</h2>` : "<span></span>"}${filter}</div>`
+    const allKids = shown.length === sources.length;
+    const kids = admin && multi
+      ? `<div class="filter kids" role="group" aria-label="Vis børn">
+          <button type="button" class="seg" data-kid="" aria-pressed="${allKids}">Alle børn</button>
+          ${sources
+            .map((s) => `<button type="button" class="seg kid" data-kid="${fimEscape(s.id)}" aria-pressed="${!allKids && shownIds.has(s.id)}" title="${fimEscape(s.firstName)}"><span class="initial c${s.index % FIM_ACCENT_COUNT}" aria-hidden="true">${fimEscape(s.firstName.slice(0, 1))}</span><span class="sr">${fimEscape(s.firstName)}</span></button>`)
+            .join("")}
+        </div>`
+      : "";
+    const head = cfg.title || filter || kids
+      ? `<div class="top">${cfg.title ? `<h2>${fimEscape(cfg.title)}</h2>` : "<span></span>"}<div class="tools">${kids}${filter}</div></div>`
       : "";
     const note = this._unreadOnly && admin && sources.length
-      ? `<p class="note">Ulæst betyder ulæst på ForældreIntra. At åbne en besked her ændrer det ikke.</p>`
+      ? `<p class="note">Ulæst betyder ulæst på ForældreIntra. At åbne en besked her ændrer det ikke, men Markér som læst gør.</p>`
       : "";
 
     let body;
@@ -221,8 +285,8 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       body = `<ul class="ledger">${rows.map((r) => this._renderRow(r, multi)).join("")}</ul>`;
     }
     this.shadowRoot.innerHTML = `<style>${FIM_STYLE}</style><ha-card>${head}${note}${body}</ha-card>`;
-    if (focusKey) {
-      const el = this.shadowRoot.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+    if (focus) {
+      const el = this.shadowRoot.querySelector(`[data-${focus[0]}="${CSS.escape(focus[1])}"]`);
       if (el) el.focus();
     }
   }
@@ -249,11 +313,26 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
         <span class="when">${fimEscape(c.date_text || "")}</span>
         <span class="chev">${fimIcon("chevron")}</span>
       </button>
-      ${open ? `<div class="panel" id="${panelId}">${this._renderThread(c)}</div>` : ""}
+      ${open ? `<div class="panel" id="${panelId}">${this._renderThread(c, row)}</div>` : ""}
     </li>`;
   }
 
-  _renderThread(conv) {
+  _renderThread(conv, row) {
+    const body = this._renderMessages(conv);
+    const entry = this._threads.get(this._cacheKey(conv));
+    if (!entry || entry.state !== "ok") return body;
+    const marking = this._marking.get(row.key);
+    const label = marking === "busy" ? "Markerer …" : row.unread ? "Markér som læst" : "Markér som ulæst";
+    const error = marking === "error"
+      ? `<p class="error" role="alert">Kunne ikke markere beskeden på ForældreIntra.</p>`
+      : "";
+    return `${body}<div class="actions">
+      <button type="button" class="mark" data-mark="${fimEscape(row.key)}" data-read="${row.unread}"${marking === "busy" ? ' aria-disabled="true"' : ""}>${fimIcon(row.unread ? "check" : "mail")}<span>${label}</span></button>
+      ${error}
+    </div>`;
+  }
+
+  _renderMessages(conv) {
     const entry = this._threads.get(this._cacheKey(conv));
     if (!entry || entry.state === "loading") return `<p class="muted" role="status">Henter beskeden …</p>`;
     if (entry.state === "error") {
@@ -285,7 +364,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
   _onClick(ev) {
     const target = ev.target instanceof Element ? ev.target : null;
     if (!target || !this._hass) return;
-    const seg = target.closest("button.seg");
+    const seg = target.closest("button.seg[data-filter]");
     if (seg) {
       const only = seg.dataset.filter === "unread";
       if (only !== this._unreadOnly) {
@@ -296,11 +375,23 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       }
       return;
     }
+    const kid = target.closest("button.seg[data-kid]");
+    if (kid) {
+      this._pickKid(kid.dataset.kid);
+      return;
+    }
+    const mark = target.closest("button.mark");
+    if (mark) {
+      const row = this._rows(this._sources()).find((r) => r.key === mark.dataset.mark);
+      if (row && this._marking.get(row.key) !== "busy") this._markRead(row, mark.dataset.read === "true");
+      return;
+    }
     const head = target.closest("button.head");
     if (head) {
       const key = head.dataset.key;
       if (this._open.has(key)) {
         this._open.delete(key);
+        this._kept.delete(key);
         this._render(true);
         return;
       }
@@ -325,6 +416,28 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
         if (url) window.open(url, "_blank", "noopener");
       });
     }
+  }
+
+  /**
+   * "Alle" shows every child. With all shown, a child button shows only that
+   * child; after that each child button turns that child on or off. Turning
+   * the last one off shows all again.
+   */
+  _pickKid(id) {
+    const ids = this._sources().map((s) => s.id);
+    const shown = new Set(this._shownKids(this._sources()).map((s) => s.id));
+    let next;
+    if (!id) next = new Set();
+    else if (shown.size === ids.length) next = new Set([id]);
+    else {
+      next = new Set(shown);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      if (next.size === ids.length) next = new Set();
+    }
+    this._kids = next;
+    this._saveKids();
+    this._render(true);
   }
 
   _findConv(key) {
@@ -391,7 +504,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
 const FIM_STYLE = `
   /* Hallmark · shape: app screen · genre: editorial · theme: brand (Home Assistant theme variables) · redesign: none, sibling of the family card
    * paper: the HA card background · accent: one per child, on its initial only · display: HA body face · body: HA body face
-   * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread, unread only
+   * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread, unread only, marking, mark failed, children filtered
    * axes: ha/ha/per-child · posture: ledger · contrast: pass · v1.0.0 */
   /* Hallmark · note · :host is this card's :root (shadow DOM); html and body belong to the Home Assistant document */
   :host {
@@ -443,6 +556,11 @@ const FIM_STYLE = `
   .seg[aria-pressed="true"] { background: var(--fim-paper); color: var(--fim-ink); font-weight: 600; box-shadow: 0 0 0 1px var(--fim-rule); }
   .seg:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 1px; }
   .count { font-variant-numeric: tabular-nums; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .kid { padding: 0 6px; min-width: 36px; justify-content: center; }
+  /* Not chosen: an outlined initial in ink. Chosen: filled with the child's colour, like the rows. */
+  .kid .initial { background: transparent; color: var(--fim-ink); box-shadow: inset 0 0 0 1.5px var(--accent); transition: background-color var(--fim-dur) ease-out, color var(--fim-dur) ease-out; }
+  .kid[aria-pressed="true"] .initial { background: var(--accent); color: var(--fim-on-accent); box-shadow: none; }
   .note { padding: 0 0 12px; color: var(--fim-muted); font-size: var(--fim-text-sm); max-width: 68ch; }
 
   .ledger { border-top: 1px solid var(--fim-rule); }
@@ -486,7 +604,9 @@ const FIM_STYLE = `
   .text a:hover { text-decoration-thickness: 2px; }
   .text a:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 2px; border-radius: 2px; }
   .files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .file, .retry {
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .mark .icon { width: 16px; height: 16px; color: var(--fim-muted); }
+  .file, .retry, .mark {
     display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; cursor: pointer;
     border: 1px solid var(--fim-rule); border-radius: var(--fim-radius); background: transparent;
     color: var(--fim-ink); font: inherit; font-size: var(--fim-text-sm);
@@ -495,15 +615,17 @@ const FIM_STYLE = `
   .retry { align-self: flex-start; }
   .file { text-decoration: none; }
   .file .icon { width: 16px; height: 16px; color: var(--fim-muted); }
-  .file:hover, .retry:hover { background: var(--fim-paper-2); }
-  .file:active, .retry:active { transform: translateY(1px); }
-  .file:focus-visible, .retry:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 2px; }
+  .file:hover, .retry:hover, .mark:hover:not([aria-disabled="true"]) { background: var(--fim-paper-2); }
+  .file:active, .retry:active, .mark:active:not([aria-disabled="true"]) { transform: translateY(1px); }
+  /* Busy keeps focus on the button (a disabled button would drop it), so it is only dimmed. */
+  .mark[aria-disabled="true"] { cursor: progress; color: var(--fim-muted); }
+  .file:focus-visible, .retry:focus-visible, .mark:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 2px; }
   .error { color: var(--fim-error); }
   .empty { padding: 16px 0 12px; color: var(--fim-muted); }
 
   @media (prefers-reduced-motion: reduce) {
-    .head, .chev, .file, .retry, .seg { transition: none; }
-    .file:active, .retry:active { transform: none; }
+    .head, .chev, .file, .retry, .seg, .mark, .kid .initial { transition: none; }
+    .file:active, .retry:active, .mark:active { transform: none; }
   }
 `;
 

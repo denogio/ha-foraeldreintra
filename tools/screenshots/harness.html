@@ -82,6 +82,7 @@
       if (e.events) events[id] = e.events;
       if (e.threads) Object.assign(threads, e.threads);
     }
+    let markStamp = 0;
     // Real HA sends a new hass object on each state change.
     const hass = {
       language: "da", locale: { language: "da", time_format: "24" }, themes: { darkMode: theme === "dark" },
@@ -106,6 +107,20 @@
       },
       callService: async (domain, service, data) => {
         if (domain !== "foraeldreintra") return;
+        if (service === "mark_message_read") {
+          if (params.get("fail") === "mark") throw new Error("school unavailable");
+          markStamp += 1;
+          const stamp = new RealDate(NOW + markStamp * 1000).toISOString();
+          for (const st of Object.values(states)) {
+            const convs = st.attributes.conversations;
+            if (!Array.isArray(convs) || !convs.some((c) => c.thread_id === data.thread_id)) continue;
+            for (const c of convs) if (c.thread_id === data.thread_id) c.is_unread = !data.read;
+            st.state = String(convs.filter((c) => c.is_unread).length);
+            st.last_updated = stamp;
+          }
+          setTimeout(() => card.hass = { ...hass, states: JSON.parse(JSON.stringify(states)) }, 0);
+          return;
+        }
         const done = service === "mark_homework_done";
         for (const st of Object.values(states)) {
           for (const item of (st.attributes.items || [])) {

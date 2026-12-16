@@ -17,10 +17,12 @@ from .homework_status import HomeworkStatusStore
 SERVICE_MARK_HOMEWORK_DONE = "mark_homework_done"
 SERVICE_MARK_HOMEWORK_UNDONE = "mark_homework_undone"
 SERVICE_GET_MESSAGE = "get_message"
+SERVICE_MARK_MESSAGE_READ = "mark_message_read"
 
 ATTR_HOMEWORK_ID = "homework_id"
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 ATTR_THREAD_ID = "thread_id"
+ATTR_READ = "read"
 
 SERVICE_SCHEMA = vol.Schema(
     {
@@ -32,6 +34,14 @@ SERVICE_SCHEMA = vol.Schema(
 GET_MESSAGE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_THREAD_ID): cv.string,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+MARK_MESSAGE_READ_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_THREAD_ID): cv.string,
+        vol.Optional(ATTR_READ, default=True): cv.boolean,
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
 )
@@ -102,6 +112,24 @@ async def _get_message(hass: HomeAssistant, call: ServiceCall) -> ServiceRespons
     raise ServiceValidationError(f"Beskedtråden {thread_id} er ikke i beskedlisten")
 
 
+async def _mark_message_read(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Mark a listed thread as read or unread at the school (the only write to the school)."""
+    thread_id = call.data[ATTR_THREAD_ID]
+    read = call.data[ATTR_READ]
+    found = False
+    for entry_id in _target_entry_ids(hass, call.data.get(ATTR_CONFIG_ENTRY_ID)):
+        coordinator = _get_coordinator(hass, entry_id)
+        extras = getattr(coordinator, "extras", None)
+        if extras is None:
+            continue
+        try:
+            found = bool(await extras.async_mark_read(thread_id, read=read)) or found
+        except ForaeldreIntraError as err:
+            raise HomeAssistantError(f"Kunne ikke markere beskeden: {err}") from err
+    if not found:
+        raise ServiceValidationError(f"Beskedtråden {thread_id} er ikke i beskedlisten")
+
+
 async def async_register_services(hass: HomeAssistant) -> None:
     """Register integration services."""
     if hass.services.has_service(DOMAIN, SERVICE_MARK_HOMEWORK_DONE):
@@ -152,6 +180,17 @@ async def async_register_services(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.ONLY,
     )
 
+    async def async_mark_message_read(call: ServiceCall) -> None:
+        await _mark_message_read(hass, call)
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_MARK_MESSAGE_READ,
+        async_mark_message_read,
+        schema=MARK_MESSAGE_READ_SCHEMA,
+    )
+
 
 async def async_unregister_services(hass: HomeAssistant) -> None:
     """Unregister integration services."""
@@ -163,3 +202,6 @@ async def async_unregister_services(hass: HomeAssistant) -> None:
 
     if hass.services.has_service(DOMAIN, SERVICE_GET_MESSAGE):
         hass.services.async_remove(DOMAIN, SERVICE_GET_MESSAGE)
+
+    if hass.services.has_service(DOMAIN, SERVICE_MARK_MESSAGE_READ):
+        hass.services.async_remove(DOMAIN, SERVICE_MARK_MESSAGE_READ)
