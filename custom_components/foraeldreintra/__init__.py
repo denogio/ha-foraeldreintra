@@ -97,7 +97,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
             child_slug: str | None = None
 
-            for prefix in prefixes:
+            # Longest prefix first: "weekplan_" must not swallow "weekplan_general_x".
+            for prefix in sorted(prefixes, key=len, reverse=True):
                 if entity.unique_id.startswith(prefix):
                     child_slug = entity.unique_id.replace(prefix, "", 1)
                     break

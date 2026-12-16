@@ -286,3 +286,19 @@ async def test_diagnostics_has_no_names_or_credentials(hass, enable_integration,
         assert secret not in text
     assert diag["children"][0]["homework_items"] == 1
     assert diag["extras"]["messages"] == {"child_1": 1, "child_2": 1}
+
+
+async def test_selecting_children_keeps_all_their_entities(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    reg = er.async_get(hass)
+    before = {e.entity_id: e.id for e in er.async_entries_for_config_entry(reg, entry.entry_id)}
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "selected_children": ["Anna Bøgh"],
+                        "show_weekplan_general_sensors": True}
+    )
+    await hass.async_block_till_done()
+    after = {e.entity_id: e.id for e in er.async_entries_for_config_entry(reg, entry.entry_id)}
+    assert not any("jonas" in e for e in after)
+    # The selected child keeps all of its entities (same registry entries).
+    assert {k: v for k, v in before.items() if "anna" in k}.items() <= after.items()
+    assert "sensor.foraeldreintra_anna_bogh_ugeplan_generelt" in after
