@@ -1,0 +1,31 @@
+# Skolebeskeder: kun for administratorer.
+# Beskeder fra skolen kan være følsomme, så læg dem på et dashboard for
+# sig selv, som kun voksne kan åbne. Slå "Kun administrator" til, når du
+# opretter dashboardet. Integrationen viser også kun beskedernes indhold
+# for administratorer.
+#
+# Indsæt under Indstillinger → Betjeningspaneler → Tilføj betjeningspanel →
+# Nyt betjeningspanel fra bunden → ⋮ → Rå konfigurationseditor.
+title: Skolebeskeder
+views:
+  - title: Beskeder
+    path: beskeder
+    icon: mdi:email-lock
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Ulæste skolebeskeder
+            icon: mdi:email-lock
+            badges:
+              - type: entity
+                entity: sensor.foraeldreintra_anna_bogh_beskeder
+                show_state: true
+                show_icon: true
+          - type: custom:foraeldreintra-messages-card
+            limit: 20
+            grid_options:
+              columns: full

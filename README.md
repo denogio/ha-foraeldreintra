@@ -109,7 +109,7 @@ Kortene indlæses automatisk, når integrationen er sat op. Du skal ikke tilføj
 
 ### Familiekort
 
-Viser den næste skoledag for alle børn: lektier, husk, aktiviteter, vikarer, mødetid og fritid. Ved siden af står de kommende dage. Nederst vises ulæste beskeder og knapper til månedsplanerne. Før kl. 12 på en skoledag vises dagen i dag, ellers den næste skoledag.
+Viser den næste skoledag for alle børn: lektier, husk, aktiviteter, vikarer, mødetid og fritid. Ved siden af står de kommende dage. Nederst vises knapper til månedsplanerne og, hvis du slår det til, ulæste beskeder for administratorer. Før kl. 12 på en skoledag vises dagen i dag, ellers den næste skoledag.
 
 ```yaml
 type: custom:foraeldreintra-family-card
@@ -120,7 +120,7 @@ type: custom:foraeldreintra-family-card
 | `title` | ingen | Overskrift over datoen. |
 | `children` | alle | Liste med fornavne, fx `[Anna, Lars]`. |
 | `days_ahead` | `4` | Antal kommende skoledage, 0 til 10. `0` skjuler kolonnen. |
-| `show_messages` | `true` | Vis ulæste beskeder. |
+| `show_messages` | `false` | Vis ulæste beskeder. Vises kun for administratorer. |
 | `show_monthly_plan` | `true` | Vis knapper til månedsplanernes PDF'er. |
 | `show_calendar` | `true` | Vis arrangementer fra skolekalenderen. |
 | `compact` | `false` | Tættere layout. |
@@ -149,6 +149,8 @@ Alle muligheder kan sættes i kortets editor. De vigtigste er `display_period`, 
 
 Skolens beskeder til alle børn i én liste, nyeste først. Tryk på en besked for at læse hele tråden og åbne bilag. En besked, der er sendt til flere af børnene, vises kun én gang med hvert barns forbogstav. Beskeden markeres ikke som læst på skolens side.
 
+**Beskeder kan være følsomme.** Kortet viser dem kun for Home Assistant-administratorer, og tråde, bilag og `get_message` afviser andre brugere. Læg kortet på et dashboard med **Kun administrator** slået til, se [`beskeder.yaml`](docs/dashboards/beskeder.yaml), og ikke på en fælles vægskærm. Beskedsensorens antal og seneste emne kan alle brugere med adgang til Home Assistant stadig læse, for Home Assistant har ikke rettigheder pr. entitet.
+
 ```yaml
 type: custom:foraeldreintra-messages-card
 # valgfrit: title, children: [Anna], limit: 10, unread_only: true,
@@ -159,10 +161,11 @@ type: custom:foraeldreintra-messages-card
 
 ## Dashboards
 
-To færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt dem under **Indstillinger → Betjeningspaneler → Tilføj betjeningspanel → Nyt betjeningspanel fra bunden → ⋮ → Rå konfigurationseditor**.
+Tre færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt dem under **Indstillinger → Betjeningspaneler → Tilføj betjeningspanel → Nyt betjeningspanel fra bunden → ⋮ → Rå konfigurationseditor**.
 
 - [`vaegskaerm.yaml`](docs/dashboards/vaegskaerm.yaml): familiekortet alene over hele skærmen. Til en tablet i køkkenet eller ved hoveddøren.
-- [`skole.yaml`](docs/dashboards/skole.yaml): familiekortet øverst og derunder ét barns lektier, skema og ugeplan, plus beskeder, skolekalender og månedsplan. Ret entitets-id'erne til dine egne børn, og kopiér barnets sektion én gang pr. barn.
+- [`skole.yaml`](docs/dashboards/skole.yaml): familiekortet øverst og derunder ét barns lektier, skema og ugeplan, plus skolekalender og månedsplan. Ret entitets-id'erne til dine egne børn, og kopiér barnets sektion én gang pr. barn.
+- [`beskeder.yaml`](docs/dashboards/beskeder.yaml): beskedkortet og antal ulæste. Opret det med **Kun administrator** slået til.
 
 ## Tjenester
 
@@ -170,7 +173,7 @@ To færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt de
 | --- | --- | --- |
 | `foraeldreintra.mark_homework_done` | `homework_id`, valgfrit `config_entry_id` | Markér en lektie som lavet. |
 | `foraeldreintra.mark_homework_undone` | `homework_id`, valgfrit `config_entry_id` | Fjern markeringen igen. |
-| `foraeldreintra.get_message` | `thread_id`, valgfrit `config_entry_id` | Returnerer hele beskedtråden med tekst, afsender, tidspunkt og bilag. Kun tråde fra beskedsensoren kan hentes. |
+| `foraeldreintra.get_message` | `thread_id`, valgfrit `config_entry_id` | Returnerer hele beskedtråden med tekst, afsender, tidspunkt og bilag. Kun tråde fra beskedsensoren kan hentes, og kun administratorer må kalde den. |
 
 Markeringen gemmes kun i Home Assistant. Integrationen ændrer intet hos skolen.
 
@@ -356,14 +359,16 @@ type: custom:foraeldreintra-messages-card
 
 The messages card lists the school's messages for all children, newest first. Tap one to read the whole thread and open attachments. A message sent to several of your children appears once. Nothing is marked as read at the school.
 
+**Messages can be sensitive.** The card shows them to Home Assistant administrators only, and threads, attachments and `get_message` refuse other users. Put the card on a dashboard with **Admin only** turned on (see `beskeder.yaml`), not on a shared wall screen. The family card's `show_messages` is off by default and is also admin only. Any Home Assistant user can still read the messages sensor's count and latest subject, since Home Assistant has no per entity permissions.
+
 ## Dashboards
 
-Two ready-made dashboards live in [`docs/dashboards`](docs/dashboards): `vaegskaerm.yaml`, the family card alone on a wall tablet, and `skole.yaml`, a full sections dashboard with one section per child. Paste them into a new dashboard's raw configuration editor and change the entity IDs to your own children.
+Three ready-made dashboards live in [`docs/dashboards`](docs/dashboards): `vaegskaerm.yaml`, the family card alone on a wall tablet; `skole.yaml`, a full sections dashboard with one section per child; and `beskeder.yaml`, the messages card for an admin only dashboard. Paste them into a new dashboard's raw configuration editor and change the entity IDs to your own children.
 
 ## Services
 
 - `foraeldreintra.mark_homework_done` and `foraeldreintra.mark_homework_undone` take `homework_id` and an optional `config_entry_id`.
-- `foraeldreintra.get_message` takes `thread_id` (from the messages sensor's `conversations`) and returns the whole thread with text, sender, time and attachments.
+- `foraeldreintra.get_message` takes `thread_id` (from the messages sensor's `conversations`) and returns the whole thread with text, sender, time and attachments. Administrators only.
 - The done state is stored only in Home Assistant. Nothing is changed at the school.
 
 ## Events

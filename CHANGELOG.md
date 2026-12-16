@@ -2,6 +2,14 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.2.0
+
+### Ændret
+
+- **Beskeder er kun for administratorer.** Beskeder fra skolen kan være følsomme, så beskedkortet, tråde, bilag og tjenesten `get_message` afviser nu brugere, der ikke er administratorer i Home Assistant.
+- **Familiekortets `show_messages` er slået fra som standard**, fordi kortet ofte hænger på en fælles skærm. Slår du det til, ser kun administratorer beskederne.
+- **Nyt eksempel** [`beskeder.yaml`](docs/dashboards/beskeder.yaml) til et dashboard med **Kun administrator**. Beskederne er taget ud af `skole.yaml`.
+
 ## 3.1.1
 
 ### Rettet
@@ -60,6 +68,14 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.2.0
+
+### Changed
+
+- **Messages are admin only.** School messages can be sensitive, so the messages card, threads, attachments and the `get_message` service now refuse users who are not Home Assistant administrators.
+- **The family card's `show_messages` is off by default**, since the card often hangs on a shared screen. When turned on, only administrators see the messages.
+- **New example** [`beskeder.yaml`](docs/dashboards/beskeder.yaml) for an admin only dashboard. Messages were taken out of `skole.yaml`.
 
 ## 3.1.1
 

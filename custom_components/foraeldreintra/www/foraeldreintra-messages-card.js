@@ -8,7 +8,7 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.0.1";
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.1.0";
 
 const FIM_ACCENT_COUNT = 6;
 // Icons: Lucide (https://lucide.dev), lucide-static 1.92.0.
@@ -166,8 +166,11 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
 
   _render(force = false) {
     if (!this._config || !this._hass) return;
-    const sources = this._sources();
-    const signature = sources.map((s) => `${s.id}:${s.st.last_updated}`).join("|");
+    // Messages can be sensitive: only HA administrators see them. The
+    // integration's message endpoints enforce the same rule server side.
+    const admin = !!(this._hass.user && this._hass.user.is_admin);
+    const sources = admin ? this._sources() : [];
+    const signature = `${admin}|` + sources.map((s) => `${s.id}:${s.st.last_updated}`).join("|");
     if (!force && signature === this._signature) return;
     this._signature = signature;
 
@@ -183,7 +186,9 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       : "";
 
     let body;
-    if (!sources.length) {
+    if (!admin) {
+      body = `<p class="empty">Beskeder vises kun for administratorer.</p>`;
+    } else if (!sources.length) {
       body = `<p class="empty">Ingen beskedsensorer fundet. Slå "Vis beskeder" til i ForældreIntra.</p>`;
     } else if (!rows.length) {
       body = `<p class="empty">${cfg.unread_only ? "Ingen ulæste beskeder" : "Ingen beskeder"}</p>`;

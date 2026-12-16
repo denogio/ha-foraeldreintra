@@ -121,7 +121,7 @@
       card.setConfig({ type: "custom:foraeldreintra-homework-card", entity: "sensor.foraeldreintra_lektier_alle" });
     } else {
       card = document.createElement("foraeldreintra-family-card");
-      const config = { type: "custom:foraeldreintra-family-card" };
+      const config = { type: "custom:foraeldreintra-family-card", show_messages: true };
       if (childrenParam) config.children = childrenParam.split(",");
       card.setConfig(config);
     }

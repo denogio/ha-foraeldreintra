@@ -8,7 +8,7 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_FAMILY_CARD_VERSION = "1.1.0";
+const FORAELDREINTRA_FAMILY_CARD_VERSION = "1.2.0";
 
 const FIC_WEEKDAYS = ["Søndag", "Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag"];
 const FIC_WEEKDAYS_SHORT = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
@@ -90,7 +90,9 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
       title: c.title || "",
       children: Array.isArray(c.children) ? c.children.map((n) => String(n).trim().toLowerCase()) : [],
       days_ahead: Number.isFinite(Number(c.days_ahead)) ? Math.max(0, Math.min(10, Number(c.days_ahead))) : 4,
-      show_messages: c.show_messages !== false,
+      // Off by default: the card is made for shared screens, and messages
+      // can be sensitive. Even when on, only administrators see them.
+      show_messages: c.show_messages === true,
       show_monthly_plan: c.show_monthly_plan !== false,
       show_calendar: c.show_calendar !== false,
       compact: c.compact === true,
@@ -532,7 +534,7 @@ class ForaeldreIntraFamilyCard extends HTMLElement {
   _renderFooter(rows) {
     const cfg = this._config;
     const parts = [];
-    if (cfg.show_messages) {
+    if (cfg.show_messages && this._hass && this._hass.user && this._hass.user.is_admin) {
       const total = rows.reduce((s, r) => s + r.unread, 0);
       const withMsg = rows.filter((r) => r.firstUnread);
       if (total > 0) {

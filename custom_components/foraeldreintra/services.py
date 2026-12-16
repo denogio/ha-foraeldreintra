@@ -8,6 +8,7 @@ from foraeldreintra import ForaeldreIntraError
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 
 from .const import DATA_HOMEWORK_STATUS_STORE, DOMAIN
 from .coordinator import ForaldreIntraCoordinator
@@ -141,7 +142,9 @@ async def async_register_services(hass: HomeAssistant) -> None:
     async def async_get_message(call: ServiceCall) -> ServiceResponse:
         return await _get_message(hass, call)
 
-    hass.services.async_register(
+    # Messages can be sensitive: only HA administrators may read them.
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_GET_MESSAGE,
         async_get_message,

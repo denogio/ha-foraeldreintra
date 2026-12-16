@@ -34,7 +34,7 @@ mark_homework_undone:
 
 get_message:
   name: Hent besked
-  description: Henter alle beskeder i en tråd fra beskedlisten, med tekst, afsender, tidspunkt og bilag. Beskeden markeres ikke som læst på skolens side.
+  description: Henter alle beskeder i en tråd fra beskedlisten, med tekst, afsender, tidspunkt og bilag. Beskeden markeres ikke som læst på skolens side. Kun for administratorer.
   fields:
     thread_id:
       name: Tråd-ID

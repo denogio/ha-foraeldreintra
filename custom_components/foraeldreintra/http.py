@@ -10,6 +10,9 @@ All views need a normal HA bearer token (or a signed path from
   sender, time, attachments). Reading does not mark the thread as read.
 * ``GET /api/foraeldreintra/{entry_id}/attachment/{key}``: a message
   attachment, fetched from the school on demand.
+
+Messages can be sensitive, so the two message endpoints answer only HA
+administrators. Monthly-plan PDFs are open to every signed-in user.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from urllib.parse import quote
 from aiohttp import web
 from foraeldreintra import ForaeldreIntraError
 
-from homeassistant.components.http import HomeAssistantView
+from homeassistant.components.http import KEY_HASS_USER, HomeAssistantView
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
@@ -35,6 +38,11 @@ _LOGGER = logging.getLogger(__name__)
 INLINE_TYPES = frozenset(
     {"application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"}
 )
+
+
+def _is_admin(request: web.Request) -> bool:
+    user = request.get(KEY_HASS_USER)
+    return bool(user is not None and user.is_admin)
 
 
 def _extras(hass: HomeAssistant, entry_id: str) -> Any:
@@ -87,6 +95,8 @@ class MessageThreadView(HomeAssistantView):
     async def get(
         self, request: web.Request, entry_id: str, child_id: str, thread_id: str
     ) -> web.StreamResponse:
+        if not _is_admin(request):
+            return self.json_message("Messages are for administrators only", HTTPStatus.FORBIDDEN)
         extras = _extras(self.hass, entry_id)
         if extras is None:
             return self.json_message("Unknown entry", HTTPStatus.NOT_FOUND)
@@ -109,6 +119,8 @@ class AttachmentView(HomeAssistantView):
         self.hass = hass
 
     async def get(self, request: web.Request, entry_id: str, key: str) -> web.StreamResponse:
+        if not _is_admin(request):
+            return web.Response(status=HTTPStatus.FORBIDDEN, text="Messages are for administrators only")
         extras = _extras(self.hass, entry_id)
         link = extras.attachments.get(key) if extras is not None else None
         if link is None:

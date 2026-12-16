@@ -27,8 +27,8 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 
 from homeassistant.config_entries import ConfigEntryState, SOURCE_REAUTH
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -331,7 +331,7 @@ async def test_cards_are_loaded_automatically(hass, enable_integration, school, 
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
-    assert any("foraeldreintra-family-card.js?v=3.1.1" in u for u in urls)
+    assert any("foraeldreintra-family-card.js?v=3.2.0" in u for u in urls)
     client_files = {u.split("?")[0].rsplit("/", 1)[-1] for u in urls}
     assert {"foraeldreintra-homework-card.js", "foraeldreintra-messages-card.js", "foraeldreintra-homework-card-editor.js"} <= client_files
 
@@ -377,6 +377,31 @@ async def test_message_thread_view_and_attachments(
     assert (await client.get(f"/api/foraeldreintra/{entry.entry_id}/messages/102/1")).status == 404
     assert (await client.get(f"/api/foraeldreintra/{entry.entry_id}/attachment/nope")).status == 404
     assert (await anonymous.get(pdf["path"])).status == 401
+
+
+async def test_messages_are_admin_only(
+    hass, enable_integration, school, entry, hass_client, hass_read_only_user, hass_read_only_access_token
+):
+    """Messages can be sensitive: a non-admin user gets neither threads nor attachments."""
+    await _setup(hass, entry)
+    conv = hass.states.get("sensor.foraeldreintra_anna_bogh_beskeder").attributes["conversations"][0]
+    admin = await hass_client()
+    thread = await (await admin.get(conv["thread_path"])).json()
+    attachment = thread["messages"][0]["attachments"][0]["path"]
+
+    user = await hass_client(hass_read_only_access_token)
+    assert (await user.get(conv["thread_path"])).status == 403
+    assert (await user.get(attachment)).status == 403
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "get_message",
+            {"thread_id": "2"},
+            blocking=True,
+            return_response=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
 
 
 async def test_get_message_service(hass, enable_integration, school, entry):

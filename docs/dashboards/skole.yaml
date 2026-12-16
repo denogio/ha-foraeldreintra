@@ -28,11 +28,6 @@ views:
           - type: heading
             heading: Anna
             icon: mdi:account-school
-            badges:
-              - type: entity
-                entity: sensor.foraeldreintra_anna_bogh_beskeder
-                show_state: true
-                show_icon: true
           - type: custom:foraeldreintra-homework-card
             entity: sensor.foraeldreintra_anna_bogh_lektier
             title: Lektier
@@ -46,12 +41,6 @@ views:
           - type: markdown
             title: Ugeplan
             content: "{{ state_attr('sensor.foraeldreintra_anna_bogh_ugeplan', 'markdown') }}"
-
-      # Alle børnenes beskeder. Tryk på en besked for at læse den.
-      - type: grid
-        cards:
-          - type: custom:foraeldreintra-messages-card
-            limit: 10
 
       # Skolens kalender og månedsplanerne for alle børn.
       - type: grid
