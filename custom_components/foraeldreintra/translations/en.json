@@ -50,7 +50,7 @@
           "add_weekplan_markdown": "Add markdown to weekly plan",
           "subject_aliases": "Subject aliases (e.g. HDS=Craft and Design, SVØ=Swimming)",
           "teacher_aliases": "Teacher names (e.g. ABC=Anna Andersen)",
-          "hidden_timetable_subjects_by_child": "Hidden timetable subjects by child (e.g. {\"Anna\": [\"MELBAND\"], \"Bo\": [\"INDKOR\"]})",
+          "hidden_timetable_subjects_by_child": "Hidden timetable subjects by child (JSON: the child's name and a list of subject codes)",
           "weekplan_derived_homework_enabled": "Add homework from the weekly plan to the homework list",
           "weekplan_derived_homework_keywords": "Extra homework keywords (e.g. diktatord, øveord)",
           "show_weekplan_tasks": "Show homework and reminders from the weekly plan",

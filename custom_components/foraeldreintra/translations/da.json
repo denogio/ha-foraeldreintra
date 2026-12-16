@@ -50,7 +50,7 @@
           "add_weekplan_markdown": "Tilføj markdown til ugeplan",
           "subject_aliases": "Fag-oversættelser (fx HDS=Håndværk og Design, SVØ=Svømning)",
           "teacher_aliases": "Lærernavne (fx ABC=Anna Andersen)",
-          "hidden_timetable_subjects_by_child": "Skjul fag pr. barn (fx {\"Anna\": [\"MELBAND\"], \"Bo\": [\"INDKOR\"]})",
+          "hidden_timetable_subjects_by_child": "Skjul fag pr. barn (JSON: barnets navn og en liste med fagkoder)",
           "weekplan_derived_homework_enabled": "Tilføj lektier fra ugeplanen til lektielisten",
           "weekplan_derived_homework_keywords": "Ekstra lektie-nøgleord (fx diktatord, øveord)",
           "show_weekplan_tasks": "Vis lektier og husk fra ugeplanen",

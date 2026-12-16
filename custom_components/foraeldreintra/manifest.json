@@ -1,25 +1,25 @@
 {
   "domain": "foraeldreintra",
   "name": "ForældreIntra",
-  "version": "3.0.0",
-  "documentation": "https://github.com/denogio/ha-foraeldreintra",
-  "issue_tracker": "https://github.com/denogio/ha-foraeldreintra/issues",
+  "after_dependencies": [
+    "ai_task"
+  ],
   "codeowners": [
     "@denogio"
   ],
   "config_flow": true,
-  "iot_class": "cloud_polling",
-  "requirements": [
-    "foraeldreintra[pdf] @ https://github.com/denogio/foraeldreintra/releases/download/v0.1.1/foraeldreintra-0.1.1-py3-none-any.whl"
-  ],
   "dependencies": [
     "frontend",
     "http"
   ],
-  "after_dependencies": [
-    "ai_task"
-  ],
+  "documentation": "https://github.com/denogio/ha-foraeldreintra",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/denogio/ha-foraeldreintra/issues",
   "loggers": [
     "foraeldreintra"
-  ]
+  ],
+  "requirements": [
+    "foraeldreintra[pdf]@https://github.com/denogio/foraeldreintra/releases/download/v0.1.1/foraeldreintra-0.1.1-py3-none-any.whl"
+  ],
+  "version": "3.0.0"
 }
