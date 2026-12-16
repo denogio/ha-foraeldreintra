@@ -1,0 +1,77 @@
+# Ændringslog
+
+Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
+
+## 3.0.0
+
+En ny major-version, der bygger på Python-biblioteket [`foraeldreintra`](https://github.com/denogio/foraeldreintra).
+
+### Nyt
+
+- **Familiekort** (`custom:foraeldreintra-family-card`) med næste skoledag for alle børn, kommende dage, ulæste beskeder og månedsplaner.
+- **Kortene indlæses automatisk.** Du skal ikke længere tilføje ressourcer under Betjeningspaneler.
+- **Beskeder** pr. barn med antal ulæste. Integrationen læser kun og markerer aldrig noget som læst.
+- **Skolekalender** pr. barn med ture, arrangementer og ferier.
+- **Månedsplaner** fra SFO, klub og café, læst ud af PDF-bilag. De vises som sensor og kalender, og selve PDF'en kan hentes bag Home Assistants login.
+- **Lektier og husk fra ugeplanen** som egen sensor, med datoer ud fra formuleringer som "til torsdag" og "inden fredag".
+- **AI til ugeplanen** (valgfrit) via en AI Task-entitet, som reserve eller altid.
+- **Hændelsesentiteten** `event.foraeldreintra_nyt` og bus-hændelsen `foraeldreintra_new_item` for nye lektier, opgaver, beskeder, månedsplaner og arrangementer.
+- **En enhed pr. barn** og entitetsnavne på dansk og engelsk.
+- **Log ind igen** fra brugerfladen, når skolen afviser adgangskoden.
+- **Diagnostik**, hvor login og børnenes navne er fjernet.
+- **Lektiesensoren** har fået attributterne `barn` og `klasse`.
+- **Nyt ikon.**
+
+### Ændret
+
+- **Entiteternes viste navne** kommer nu fra enheden, fx "Anna Bøgh Lektier" i stedet for "ForældreIntra lektier (Anna Bøgh)". Entitets-id'er og unikke id'er er uændrede, så dashboards og automatiseringer virker som før.
+- **Hentning:** lektier, ugeplan og skema hentes hver time. Beskeder, skolekalender og månedsplaner hentes hver 3. time, og hvert område kan fejle uden at påvirke de andre.
+- **Fejl i ét område**, fx en side SkoleIntra har ændret, logges som en advarsel for netop det område. Et modul, skolen har slået fra, adskilles fra en tom side.
+- **Lektie-id'er** beregnes som før, så markeringer af lavede lektier bevares.
+
+### Rettet
+
+- **Børn, der fravælges** i indstillingerne, fjernes korrekt, også når ét barns navn er begyndelsen af et andets.
+- **Familiekortet** viser skoletiden, også når det kun viser ét barn.
+
+## 2.5.3 og tidligere
+
+Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releases).
+
+---
+
+<a id="changelog-english"></a>
+
+# Changelog (English)
+
+## 3.0.0
+
+A new major version built on the [`foraeldreintra`](https://github.com/denogio/foraeldreintra) Python library.
+
+### Added
+
+- **Family card** (`custom:foraeldreintra-family-card`): the next school day for every child, the days ahead, unread messages and monthly plans.
+- **Cards load automatically.** No dashboard resources to add.
+- **Messages** per child with the unread count. Read-only, so nothing is ever marked as read.
+- **School calendar** per child.
+- **Monthly plans** from after-school care, clubs and cafés, parsed from PDF attachments. They come as a sensor and a calendar, with the PDF served behind Home Assistant authentication.
+- **Weekly plan tasks:** homework and reminders from the weekly plan, dated from phrases such as "til torsdag".
+- **Optional AI** for the weekly plan through an AI Task entity.
+- **`event.foraeldreintra_nyt`** and the `foraeldreintra_new_item` bus event for new items.
+- **One device per child**, with Danish and English entity names.
+- **Re-authentication** from the UI.
+- **Diagnostics** with credentials and children's names redacted.
+- **`barn` and `klasse`** attributes on the homework sensor.
+- **A new icon.**
+
+### Changed
+
+- **Friendly names** now come from the device. Entity IDs and unique IDs are unchanged.
+- **Polling:** homework, weekly plans and the timetable refresh hourly. Messages, the school calendar and monthly plans refresh every 3 hours, each failing independently.
+- **A failing area**, such as a page SkoleIntra has changed, logs a warning for that area only. A module the school has switched off is told apart from an empty page.
+- **Homework IDs** are computed as before, so done markings survive the upgrade.
+
+### Fixed
+
+- **Removing an unselected child** no longer touches another child whose name starts the same way.
+- **The family card** shows school hours when it shows a single child.
