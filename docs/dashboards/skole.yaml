@@ -1,0 +1,65 @@
+# Skole: et fuldt skole-dashboard i sektionsvisning.
+#
+# Entitets-id'erne bygger på barnets navn. Eksemplet bruger det opdigtede barn
+# Anna Bøgh (anna_bogh). Ret dem til dine egne børn, og kopiér Anna-sektionen
+# én gang pr. barn.
+#
+# Indsæt under Indstillinger → Betjeningspaneler → Tilføj betjeningspanel →
+# Nyt betjeningspanel fra bunden → ⋮ → Rå konfigurationseditor.
+title: Skole
+views:
+  - title: Skole
+    path: skole
+    type: sections
+    max_columns: 3
+    sections:
+      # Overblik over hele familien.
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:foraeldreintra-family-card
+            days_ahead: 4
+            grid_options:
+              columns: full
+
+      # Ét barn: lektier, skema og ugeplan.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Anna
+            icon: mdi:account-school
+            badges:
+              - type: entity
+                entity: sensor.foraeldreintra_anna_bogh_beskeder
+                show_state: true
+                show_icon: true
+          - type: custom:foraeldreintra-homework-card
+            entity: sensor.foraeldreintra_anna_bogh_lektier
+            title: Lektier
+            group_by_child: false
+            show_child_header: false
+            show_child_in_meta: false
+          - type: calendar
+            initial_view: listWeek
+            entities:
+              - calendar.foraeldreintra_anna_bogh_skoleskema
+          - type: markdown
+            title: Ugeplan
+            content: "{{ state_attr('sensor.foraeldreintra_anna_bogh_ugeplan', 'markdown') }}"
+
+      # Skolens kalender og månedsplanerne for alle børn.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Kalender
+            icon: mdi:calendar-month
+          - type: calendar
+            initial_view: listWeek
+            entities:
+              - calendar.foraeldreintra_anna_bogh_skolekalender
+              - calendar.foraeldreintra_anna_bogh_manedsplan
+          - type: markdown
+            title: I dag i SFO og klub
+            content: >-
+              {% set p = state_attr('sensor.foraeldreintra_anna_bogh_manedsplan', 'i_dag') %}
+              {{ p if p else 'Intet i månedsplanen i dag.' }}

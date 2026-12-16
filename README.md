@@ -16,6 +16,7 @@ Lektier, ugeplaner, skoleskema, beskeder, skolekalender og månedsplaner fra For
 - [Opsætning](#opsætning)
 - [Entiteter](#entiteter)
 - [Kort](#kort)
+- [Dashboards](#dashboards)
 - [Tjenester](#tjenester)
 - [Hændelser og automatiseringer](#hændelser-og-automatiseringer)
 - [Månedsplaner som PDF](#månedsplaner-som-pdf)
@@ -143,6 +144,13 @@ title: Lektier
 Alle muligheder kan sættes i kortets editor. De vigtigste er `display_period`, `group_by_child`, `compact`, `hide_completed`, `child_filter`, `subject_filter`, `child_aliases`, `subject_aliases`, `show_derived_items` og `status_indicator_style` (`dot`, `bar` eller `none`).
 
 ![Lektiekortet](https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/homework-light.png)
+
+## Dashboards
+
+To færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt dem under **Indstillinger → Betjeningspaneler → Tilføj betjeningspanel → Nyt betjeningspanel fra bunden → ⋮ → Rå konfigurationseditor**.
+
+- [`vaegskaerm.yaml`](docs/dashboards/vaegskaerm.yaml): familiekortet alene over hele skærmen. Til en tablet i køkkenet eller ved hoveddøren.
+- [`skole.yaml`](docs/dashboards/skole.yaml): familiekortet øverst og derunder ét barns lektier, skema og ugeplan, plus skolekalender og månedsplan. Ret entitets-id'erne til dine egne børn, og kopiér barnets sektion én gang pr. barn.
 
 ## Tjenester
 
@@ -318,6 +326,10 @@ entity: sensor.foraeldreintra_lektier_alle
 ```
 
 The homework card has a visual editor for all its options.
+
+## Dashboards
+
+Two ready-made dashboards live in [`docs/dashboards`](docs/dashboards): `vaegskaerm.yaml`, the family card alone on a wall tablet, and `skole.yaml`, a full sections dashboard with one section per child. Paste them into a new dashboard's raw configuration editor and change the entity IDs to your own children.
 
 ## Services
 

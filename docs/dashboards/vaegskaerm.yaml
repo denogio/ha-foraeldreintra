@@ -1,0 +1,13 @@
+# Vægskærm: familiekortet alene, fyldt ud over hele skærmen.
+# Til en tablet i køkkenet eller ved hoveddøren.
+#
+# Indsæt under Indstillinger → Betjeningspaneler → Tilføj betjeningspanel →
+# Nyt betjeningspanel fra bunden → ⋮ → Rå konfigurationseditor.
+title: Skole
+views:
+  - title: I morgen
+    path: i-morgen
+    type: panel
+    cards:
+      - type: custom:foraeldreintra-family-card
+        days_ahead: 4
