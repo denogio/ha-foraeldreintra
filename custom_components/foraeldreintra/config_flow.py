@@ -5,9 +5,14 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from collections.abc import Mapping
+from typing import Any
 
-from .api import ForaldreIntraAuthError, ForaldreIntraClient, ForaldreIntraError
+from .api import (
+    ForaldreIntraAuthError,
+    ForaldreIntraClient,
+    ForaldreIntraError,
+)
 from .const import (
     CONF_PASSWORD,
     CONF_SCHOOL_URL,
@@ -51,6 +56,16 @@ from .const import (
     OPT_TEACHER_ALIASES,
     OPT_WEEKPLAN_DERIVED_HOMEWORK_ENABLED,
     OPT_WEEKPLAN_DERIVED_HOMEWORK_KEYWORDS,
+    DEFAULT_WEEKPLAN_LLM_MODE,
+    LLM_MODE_ALWAYS,
+    LLM_MODE_FALLBACK,
+    LLM_MODE_OFF,
+    OPT_SHOW_MESSAGES,
+    OPT_SHOW_MONTHLY_PLANS,
+    OPT_SHOW_SCHOOL_CALENDAR,
+    OPT_SHOW_WEEKPLAN_TASKS,
+    OPT_WEEKPLAN_LLM_ENTITY,
+    OPT_WEEKPLAN_LLM_MODE,
 )
 from .decoding import _decode_child_name
 from .formatting import _legacy_optional_subjects_to_hidden
@@ -64,16 +79,23 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
 )
 
 
-async def _validate_input(hass: HomeAssistant, data: dict) -> dict:
-    session = async_get_clientsession(hass)
+async def _fetch_children(data: Mapping[str, Any]) -> list[Any]:
+    """Log in with a throw-away session (own cookie jar) and list the children."""
     client = ForaldreIntraClient(
-        session=session,
+        session=None,
         username=data[CONF_USERNAME],
         password=data[CONF_PASSWORD],
         school_url=data[CONF_SCHOOL_URL],
     )
-    await client.login()
-    children = await client.get_children()
+    try:
+        await client.login()
+        return await client.get_children()
+    finally:
+        await client.close()
+
+
+async def _validate_input(hass: HomeAssistant, data: dict) -> dict:
+    children = await _fetch_children(data)
     if not children:
         raise ForaldreIntraError("Ingen børn fundet efter login")
     return {"title": "ForældreIntra"}
@@ -81,6 +103,37 @@ async def _validate_input(hass: HomeAssistant, data: dict) -> dict:
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> FlowResult:
+        """The school rejected the stored password (e.g. it was changed)."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict | None = None) -> FlowResult:
+        errors: dict[str, str] = {}
+        entry = self._get_reauth_entry()
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            try:
+                await _validate_input(self.hass, data)
+            except ForaldreIntraAuthError:
+                errors["base"] = "auth"
+            except ForaldreIntraError:
+                errors["base"] = "cannot_connect"
+            except Exception:  # noqa: BLE001
+                errors["base"] = "unknown"
+            else:
+                return self.async_update_reload_and_abort(entry, data=data)
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")): str,
+                    vol.Required(CONF_PASSWORD): str,
+                }
+            ),
+            description_placeholders={"school": str(entry.data.get(CONF_SCHOOL_URL, ""))},
+            errors=errors,
+        )
 
     async def async_step_user(self, user_input: dict | None = None) -> FlowResult:
         errors: dict[str, str] = {}
@@ -151,6 +204,18 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     DEFAULT_WEEKPLAN_DERIVED_HOMEWORK_ENABLED,
                 )
             )
+            for option in (
+                OPT_SHOW_WEEKPLAN_TASKS,
+                OPT_SHOW_MESSAGES,
+                OPT_SHOW_SCHOOL_CALENDAR,
+                OPT_SHOW_MONTHLY_PLANS,
+            ):
+                cleaned[option] = bool(cleaned.get(option, True))
+            cleaned[OPT_WEEKPLAN_LLM_MODE] = str(
+                cleaned.get(OPT_WEEKPLAN_LLM_MODE, DEFAULT_WEEKPLAN_LLM_MODE)
+            )
+            if not cleaned.get(OPT_WEEKPLAN_LLM_ENTITY):
+                cleaned.pop(OPT_WEEKPLAN_LLM_ENTITY, None)
             cleaned[OPT_WEEKPLAN_DERIVED_HOMEWORK_KEYWORDS] = str(
                 cleaned.get(
                     OPT_WEEKPLAN_DERIVED_HOMEWORK_KEYWORDS,
@@ -278,6 +343,33 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ),
             )
         ] = str
+        schema_dict[
+            vol.Required(
+                OPT_SHOW_WEEKPLAN_TASKS,
+                default=existing.get(OPT_SHOW_WEEKPLAN_TASKS, True),
+            )
+        ] = bool
+        schema_dict[
+            vol.Required(
+                OPT_WEEKPLAN_LLM_MODE,
+                default=existing.get(OPT_WEEKPLAN_LLM_MODE, DEFAULT_WEEKPLAN_LLM_MODE),
+            )
+        ] = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[LLM_MODE_OFF, LLM_MODE_FALLBACK, LLM_MODE_ALWAYS],
+                translation_key=OPT_WEEKPLAN_LLM_MODE,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        )
+        llm_entity = existing.get(OPT_WEEKPLAN_LLM_ENTITY)
+        schema_dict[
+            vol.Optional(
+                OPT_WEEKPLAN_LLM_ENTITY,
+                description={"suggested_value": llm_entity} if llm_entity else None,
+            )
+        ] = selector.EntitySelector(selector.EntitySelectorConfig(domain="ai_task"))
+        for option in (OPT_SHOW_MESSAGES, OPT_SHOW_SCHOOL_CALENDAR, OPT_SHOW_MONTHLY_PLANS):
+            schema_dict[vol.Required(option, default=existing.get(option, True))] = bool
 
         schema_dict[
             vol.Required(
@@ -403,13 +495,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         )
 
     async def _fetch_children_names(self) -> list[str]:
-        session = async_get_clientsession(self.hass)
-        client = ForaldreIntraClient(
-            session=session,
-            username=self.entry.data[CONF_USERNAME],
-            password=self.entry.data[CONF_PASSWORD],
-            school_url=self.entry.data[CONF_SCHOOL_URL],
-        )
-        await client.login()
-        children = await client.get_children()
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id)
+        known = [c.get("name") for c in ((coordinator.data or {}) if coordinator else {}).get("children", [])]
+        if known:
+            return sorted({_decode_child_name(n) for n in known if n})
+        children = await _fetch_children(self.entry.data)
         return sorted({c.name for c in children if c.name})

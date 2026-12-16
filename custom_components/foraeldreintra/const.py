@@ -4,7 +4,7 @@ CONF_SCHOOL_URL = "school_url"
 CONF_USERNAME = "username"
 CONF_PASSWORD = "password"
 
-PLATFORMS = ["sensor", "calendar"]
+PLATFORMS = ["sensor", "calendar", "event"]
 
 # Options
 OPT_SELECTED_CHILDREN = "selected_children"
@@ -81,3 +81,26 @@ STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}_homework_status"
 
 DATA_HOMEWORK_STATUS_STORE = "homework_status_store"
+
+# 3.0: messages, school calendar, monthly plans, weekplan tasks
+OPT_SHOW_MESSAGES = "show_messages"
+OPT_SHOW_SCHOOL_CALENDAR = "show_school_calendar"
+OPT_SHOW_MONTHLY_PLANS = "show_monthly_plans"
+OPT_SHOW_WEEKPLAN_TASKS = "show_weekplan_tasks"
+
+OPT_WEEKPLAN_LLM_ENTITY = "weekplan_llm_entity"
+OPT_WEEKPLAN_LLM_MODE = "weekplan_llm_mode"
+LLM_MODE_OFF = "off"
+LLM_MODE_FALLBACK = "fallback"
+LLM_MODE_ALWAYS = "always"
+DEFAULT_WEEKPLAN_LLM_MODE = LLM_MODE_OFF
+
+DEFAULT_EXTRAS_SCAN_INTERVAL_MINUTES = 180
+DEFAULT_MESSAGES_LIMIT = 15
+DEFAULT_CALENDAR_DAYS = 120
+
+DATA_COORDINATOR = "coordinator"
+DATA_EXTRAS = "extras"
+
+EVENT_NEW_ITEM = f"{DOMAIN}_new_item"
+SEEN_STORAGE_KEY = f"{DOMAIN}_seen"

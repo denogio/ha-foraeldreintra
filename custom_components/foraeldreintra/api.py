@@ -1,3 +1,11 @@
+"""Adapter between the ``foraeldreintra`` library and this integration.
+
+All network access and HTML parsing lives in the library
+(https://github.com/denogio/foraeldreintra). This module turns the library's
+typed models into the dict shapes the sensors, calendars and the Lovelace
+card have used since 2.x, so entity attributes stay compatible.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,29 +14,30 @@ from time import monotonic
 from typing import Any
 from urllib.parse import quote
 
-from aiohttp import ClientSession
-from bs4 import BeautifulSoup
-
-from .api_parser import (
-    _clean_child_name,
-    _clean_child_path_name,
-    _dk_date_to_iso,
-    _extract_diary_id,
-    _extract_latest_weekplan_from_list,
-    _parse_homework_notes,
-    _parse_timetable_page,
-    _parse_weekplan_page,
+import aiohttp
+from foraeldreintra import (
+    AuthenticationError,
+    ForaeldreIntraClient,
+    ForaeldreIntraError,
+    InvalidCredentialsError,
+    LayoutError,
 )
+from foraeldreintra import Child as LibChild
+from foraeldreintra.models import HomeworkItem, Link, Timetable, WeekPlan
 
-_MAX_RESPONSE_HEADER_SIZE = 64 * 1024
-
-
-class ForaldreIntraAuthError(Exception):
-    """Login/auth fejl."""
+USER_AGENT = "Mozilla/5.0 (Home Assistant ForaldreIntra)"
 
 
 class ForaldreIntraError(Exception):
     """Generel fejl."""
+
+
+class ForaldreIntraAuthError(ForaldreIntraError):
+    """Login/auth fejl (sessionen kunne ikke fornyes)."""
+
+
+class ForaldreIntraInvalidAuth(ForaldreIntraAuthError):
+    """Skolen afviste brugernavn eller adgangskode."""
 
 
 @dataclass
@@ -36,6 +45,7 @@ class Child:
     id: str
     name: str
     path_name: str | None = None
+    class_name: str | None = None
 
     @property
     def url_name(self) -> str:
@@ -44,367 +54,217 @@ class Child:
             return self.path_name
         return quote(self.name.replace(" ", "_"), safe="_%")
 
+    def to_lib(self) -> LibChild:
+        return LibChild(id=self.id, slug=self.url_name, class_name=self.class_name)
+
+
+def _wrap(err: Exception) -> ForaldreIntraError:
+    if isinstance(err, InvalidCredentialsError):
+        return ForaldreIntraInvalidAuth(str(err))
+    if isinstance(err, AuthenticationError):
+        return ForaldreIntraAuthError(str(err))
+    return ForaldreIntraError(str(err))
+
+
+def _link(link: Link) -> dict[str, str]:
+    return {"tekst": link.title, "url": link.url}
+
+
+def homework_to_legacy(item: HomeworkItem) -> dict[str, Any]:
+    """Library homework → the 2.x item dict (``tekst`` keeps the old flattening for stable ids)."""
+    result: dict[str, Any] = {
+        "barn": item.child_name,
+        "dato": item.date.isoformat() if item.date else item.date_text,
+        "fag": item.subject,
+        "tekst": item.raw_text or item.text,
+        "tekst_linjer": item.text,
+        "links": [_link(link) for link in item.links],
+    }
+    if item.day_attachments:
+        result["bilag"] = [_link(link) for link in item.day_attachments]
+    return result
+
+
+def weekplan_to_legacy(plan: WeekPlan) -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
+    days: list[dict[str, Any]] = []
+    for lesson in plan.general:
+        items.append({"type": "general", "subject": lesson.subject, "content_text": lesson.text})
+    for day in plan.days:
+        lessons = [{"subject": lp.subject, "content_text": lp.text} for lp in day.lessons]
+        days.append({
+            "day": day.weekday,
+            "formatted_date": day.formatted_date,
+            "date": day.date.isoformat() if day.date else None,
+            "lesson_plans": lessons,
+            "schedule": [],
+        })
+        for lesson in lessons:
+            items.append({
+                "type": "day", "day": day.weekday, "formatted_date": day.formatted_date,
+                "subject": lesson["subject"], "content_text": lesson["content_text"],
+            })
+    title = plan.title.replace(" – ", " - ")
+    if plan.class_name and plan.week:
+        title = f"Ugeplan for {plan.class_name} - uge {plan.week}"
+    return {
+        "title": title,
+        "week": plan.week,
+        "url": plan.url,
+        "class_or_group": plan.class_name,
+        "items": items,
+        "days": days,
+        "attachments": [_link(a) for a in plan.attachments],
+        "barn": plan.child_name,
+    }
+
+
+def timetable_to_legacy(table: Timetable) -> dict[str, Any]:
+    days: dict[str, dict[str, Any]] = {}
+    lessons: list[dict[str, Any]] = []
+    for lesson in table.lessons:
+        iso = lesson.date.isoformat() if lesson.date else None
+        key = iso or lesson.weekday
+        if key not in days:
+            days[key] = {"day": lesson.weekday, "formatted_date": "", "date": iso, "lessons": []}
+        row = {
+            "day": lesson.weekday,
+            "date": iso,
+            "time": f"{lesson.start} - {lesson.end}",
+            "start": lesson.start,
+            "end": lesson.end,
+            "teacher": lesson.teacher,
+            "subject": lesson.subject,
+            "room": lesson.room,
+            "raw": lesson.raw,
+            "contents": [lesson.raw] if lesson.raw else [],
+            "teacher_absent": lesson.teacher_absent,
+            "has_substitute": lesson.has_substitute,
+            "substitute_text": lesson.substitute_text,
+            "substitute_teacher": lesson.substitute_teacher,
+            "absent_teacher": lesson.absent_teacher,
+        }
+        days[key]["lessons"].append(row)
+        lessons.append(row)
+    week = None
+    if table.week_start:
+        iso = table.week_start.isocalendar()
+        week = f"{iso.week}-{iso.year}"
+    return {
+        "title": f"Skoleskema - uge {week.split('-', 1)[0]}" if week else "Skoleskema",
+        "week": week,
+        "week_start": table.week_start.isoformat() if table.week_start else None,
+        "url": table.url,
+        "days": list(days.values()),
+        "lessons": lessons,
+        "barn": table.child_name,
+    }
+
 
 class ForaldreIntraClient:
-    """Async klient til ForældreIntra/SkoleIntra mobilsite."""
+    """Integration-facing client; one per config entry."""
 
     def __init__(
         self,
-        session: ClientSession,
+        session: aiohttp.ClientSession | None,
         username: str,
         password: str,
         school_url: str,
     ) -> None:
         if not username or not password or not school_url:
             raise ValueError("Mangler username/password/school_url")
-
-        self._session = session
-        self._username = username
-        self._password = password
-        self._base_url = school_url.rstrip("/")
-        self._login_url = f"{self._base_url}/Account/IdpLogin"
-        self._headers = {
-            "User-Agent": "Mozilla/5.0 (Home Assistant ForaldreIntra)",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        }
-
-        self._home_html: str | None = None
-        self._home_url: str | None = None
+        self.lib = ForaeldreIntraClient(
+            school_url, username, password, session=session, user_agent=USER_AGENT,
+        )
         self._timetable_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+        self.weekplan_models: dict[str, WeekPlan] = {}
+
+    async def close(self) -> None:
+        await self.lib.close()
+
+    @property
+    def base_url(self) -> str:
+        return self.lib.base_url
 
     async def login(self) -> None:
-        """Login og cache den første parent-side vi lander på."""
-        async with self._session.get(
-            self._login_url,
-            headers=self._headers,
-            allow_redirects=True,
-            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
-            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
-        ) as resp:
-            text = await resp.text()
-            if resp.status >= 400:
-                raise ForaldreIntraAuthError(f"Login-side fejlede: HTTP {resp.status}")
-
-        soup = BeautifulSoup(text, "html.parser")
-        token_input = soup.find("input", {"name": "__RequestVerificationToken"})
-        token = token_input.get("value") if token_input else None
-        if not token:
-            raise ForaldreIntraAuthError(
-                "Kunne ikke finde __RequestVerificationToken på login-siden"
-            )
-
-        payload = {
-            "__RequestVerificationToken": token,
-            "RoleType": "Parent",
-            "UserName": self._username,
-            "Password": self._password,
-        }
-
-        async with self._session.post(
-            self._login_url,
-            data=payload,
-            headers=self._headers,
-            allow_redirects=True,
-            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
-            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
-        ) as resp:
-            text2 = await resp.text()
-            if resp.status >= 400:
-                raise ForaldreIntraAuthError(f"Login POST fejlede: HTTP {resp.status}")
-
-        soup2 = BeautifulSoup(text2, "html.parser")
-        saml_form = soup2.find("form")
-        if not saml_form:
-            raise ForaldreIntraAuthError("Ingen SAML form fundet efter login POST")
-
-        action_url = saml_form.get("action")
-        if not action_url:
-            raise ForaldreIntraAuthError("SAML form mangler action")
-
-        form_data: dict[str, str] = {}
-        for input_tag in saml_form.find_all("input"):
-            name = input_tag.get("name")
-            value = input_tag.get("value", "")
-            if name:
-                form_data[name] = value
-
-        async with self._session.post(
-            action_url,
-            data=form_data,
-            headers=self._headers,
-            allow_redirects=True,
-            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
-            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
-        ) as resp:
-            final_text = await resp.text()
-            final_url = str(resp.url)
-
-            if resp.status >= 400:
-                raise ForaldreIntraAuthError(f"SAML POST fejlede: HTTP {resp.status}")
-
-            if "/parent/" not in final_url:
-                raise ForaldreIntraAuthError(
-                    f"Landede ikke på parent-side efter SAML. URL: {final_url}"
-                )
-
-            self._home_html = final_text
-            self._home_url = final_url
+        try:
+            await self.lib.login()
+        except ForaeldreIntraError as err:
+            raise _wrap(err) from err
 
     async def get_children(self) -> list[Child]:
-        """Find børn ud fra URL og menu."""
-        import re
-        html_text, url = await self._get_home_html_and_url()
-        soup = BeautifulSoup(html_text, "html.parser")
+        try:
+            children = await self.lib.children(refresh=True)
+        except LayoutError:
+            return []
+        except ForaeldreIntraError as err:
+            raise _wrap(err) from err
+        return [Child(id=c.id, name=c.name, path_name=c.slug, class_name=c.class_name) for c in children]
 
-        children: list[Child] = []
-        seen: set[tuple[str, str]] = set()
-
-        active_match = re.search(r"/parent/(\d+)/([^/]+)/", url or "")
-        if active_match:
-            child_id = active_match.group(1)
-            path_name = _clean_child_path_name(active_match.group(2))
-            child_name = _clean_child_name(path_name)
-            key = (child_id, child_name)
-            if key not in seen:
-                seen.add(key)
-                children.append(Child(id=child_id, name=child_name, path_name=path_name))
-
-        menu = soup.find("div", id="sk-personal-menu-container")
-        if menu:
-            for link in menu.find_all("a", href=True):
-                href = link["href"]
-                m = re.search(r"/parent/(\d+)/([^/]+)/", href)
-                if not m:
-                    continue
-                if "settings" in href.lower():
-                    continue
-
-                child_id = m.group(1)
-                path_name = _clean_child_path_name(m.group(2))
-                child_name = _clean_child_name(path_name)
-                key = (child_id, child_name)
-                if key not in seen:
-                    seen.add(key)
-                    children.append(Child(id=child_id, name=child_name, path_name=path_name))
-
-        return children
-
-    async def get_homework(self) -> list[dict[str, Any]]:
-        """Henter lektier for alle børn."""
-        children = await self.get_children()
-        return await self.get_homework_for_children(children)
-
-    async def get_homework_for_children(
-        self,
-        children: list[Child],
-    ) -> list[dict[str, Any]]:
-        """Henter lektier for en given liste af børn."""
-        all_items: list[dict[str, Any]] = []
-
+    async def get_homework_for_children(self, children: list[Child]) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
         for child in children:
-            child_id = child.id
-            child_name = child.name
+            try:
+                homework = await self.lib.homework(child.to_lib())
+            except ForaeldreIntraError as err:
+                raise _wrap(err) from err
+            for item in homework:
+                legacy = homework_to_legacy(item)
+                legacy["barn"] = child.name
+                items.append(legacy)
+        items.sort(key=lambda x: (x.get("dato") or "", x.get("barn") or "", x.get("fag") or ""))
+        return items
 
-            diary_url = (
-                f"{self._base_url}/parent/{child_id}/{child.url_name}"
-                "item/weeklyplansandhomework/diary"
-            )
-            diary_text = await self._get_text(diary_url)
-            diary_id = _extract_diary_id(diary_text)
-            if not diary_id:
+    async def get_weekplans_for_children(self, children: list[Child]) -> dict[str, dict[str, Any]]:
+        result: dict[str, dict[str, Any]] = {}
+        for child in children:
+            try:
+                plan = await self.lib.weekplan(child.to_lib())
+            except (AuthenticationError, InvalidCredentialsError) as err:
+                raise _wrap(err) from err
+            except ForaeldreIntraError:
                 continue
-
-            notes_url = (
-                f"{self._base_url}/parent/{child_id}/{child.url_name}"
-                f"item/weeklyplansandhomework/diary/notes/{diary_id}"
-            )
-            notes_text = await self._get_text(notes_url)
-            parsed = _parse_homework_notes(notes_text)
-
-            for item in parsed:
-                item["barn"] = child_name
-                item["dato"] = _dk_date_to_iso(item.get("dato"))
-                all_items.append(item)
-
-        all_items.sort(
-            key=lambda x: (
-                x.get("dato") or "",
-                x.get("barn") or "",
-                x.get("fag") or "",
-            )
-        )
-        return all_items
+            if plan is None:
+                self.weekplan_models.pop(child.name, None)
+                continue
+            self.weekplan_models[child.name] = plan
+            legacy = weekplan_to_legacy(plan)
+            legacy["barn"] = child.name
+            result[child.name] = legacy
+        return result
 
     async def get_timetables_for_children(
-        self,
-        children: list[Child],
-        week_date: date | str | None = None,
+        self, children: list[Child], week_date: date | str | None = None
     ) -> dict[str, dict[str, Any]]:
-        """Fetch the independent school timetable for each selected child."""
         result: dict[str, dict[str, Any]] = {}
         for child in children:
             try:
                 result[child.name] = await self.get_timetable_for_child(child, week_date)
+            except ForaldreIntraAuthError:
+                raise
             except ForaldreIntraError:
-                # Some schools do not expose the optional timetable module.
-                continue
+                continue  # Some schools do not expose the timetable module.
         return result
 
     async def get_timetable_for_child(
-        self,
-        child: Child,
-        week_date: date | str | None = None,
+        self, child: Child, week_date: date | str | None = None
     ) -> dict[str, Any]:
-        """Fetch and parse one child's timetable for the week containing a date."""
-        target_date = date.fromisoformat(week_date) if isinstance(week_date, str) else week_date
-        target_date = target_date or date.today()
-        monday = target_date - timedelta(days=target_date.weekday())
-        week_start = monday.isoformat()
-        cache_key = (child.id, week_start)
-        cached = self._timetable_cache.get(cache_key)
+        target = date.fromisoformat(week_date) if isinstance(week_date, str) else week_date
+        target = target or date.today()
+        monday = target - timedelta(days=target.weekday())
+        key = (child.id, monday.isoformat())
+        cached = self._timetable_cache.get(key)
         if cached and monotonic() - cached[0] < 15 * 60:
             return cached[1]
-
-        schedule_url = (
-            f"{self._base_url}/parent/{child.id}/{child.url_name}/schedules/schedule/scheme"
-            f"?weekStartDate={week_start}"
-        )
-        html_text = await self._get_text(schedule_url)
-        parsed = _parse_timetable_page(html_text, schedule_url)
+        try:
+            table = await self.lib.timetable(child.to_lib(), monday)
+        except ForaeldreIntraError as err:
+            raise _wrap(err) from err
+        parsed = timetable_to_legacy(table)
         parsed["barn"] = child.name
-        self._timetable_cache[cache_key] = (monotonic(), parsed)
+        self._timetable_cache[key] = (monotonic(), parsed)
         return parsed
 
-    async def get_schedules_for_children(
-        self,
-        children: list[Child],
-        week_date: date | str | None = None,
-    ) -> dict[str, dict[str, Any]]:
-        """Backward-compatible alias for get_timetables_for_children."""
-        return await self.get_timetables_for_children(children, week_date)
-
-    async def get_schedule_for_child(
-        self,
-        child: Child,
-        week_date: date | str | None = None,
-    ) -> dict[str, Any]:
-        """Backward-compatible alias for get_timetable_for_child."""
-        return await self.get_timetable_for_child(child, week_date)
-
-    async def get_weekplans_for_children(
-        self,
-        children: list[Child],
-    ) -> dict[str, dict[str, Any]]:
-        """Henter fuld ugeplan for hver valgt elev."""
-        result: dict[str, dict[str, Any]] = {}
-
-        for child in children:
-            plan = await self.get_weekplan_for_child(child)
-            if plan:
-                result[child.name] = plan
-
-        return result
-
-    async def get_latest_weekplans_for_children(
-        self,
-        children: list[Child],
-    ) -> list[dict[str, Any]]:
-        """Bagudkompatibel hjælpefunktion."""
-        result: list[dict[str, Any]] = []
-        plans = await self.get_weekplans_for_children(children)
-
-        for child_name, plan in plans.items():
-            result.append(
-                {
-                    "barn": child_name,
-                    "weekplan_id": plan.get("week"),
-                    "title": plan.get("title"),
-                    "url": plan.get("url"),
-                }
-            )
-
-        return result
-
-    async def get_weekplan_for_child(self, child: Child) -> dict[str, Any] | None:
-        """Henter og parser den nyeste publicerede ugeplan for ét barn."""
-        latest = await self.get_latest_weekplan_info_for_child(child)
-        if not latest:
-            return None
-
-        html_text = await self._get_text(latest["url"])
-        parsed = _parse_weekplan_page(
-            html_text=html_text,
-            weekplan_id=latest["weekplan_id"],
-            fallback_title=latest["title"],
-            url=latest["url"],
-        )
-        parsed["barn"] = child.name
-        return parsed
-
-    async def get_latest_weekplan_info_for_child(
-        self,
-        child: Child,
-    ) -> dict[str, Any] | None:
-        """Finder nyeste publicerede ugeplan for ét barn via /list-siden."""
-        list_url = (
-            f"{self._base_url}/parent/{child.id}/{child.url_name}"
-            "item/weeklyplansandhomework/list"
-        )
-        list_html = await self._get_text(list_url)
-
-        latest = _extract_latest_weekplan_from_list(list_html)
-        if not latest:
-            return None
-
-        href = latest["href"]
-        if href.startswith("/"):
-            full_url = f"{self._base_url}{href}"
-        else:
-            full_url = href
-
-        return {
-            "barn": child.name,
-            "weekplan_id": latest["weekplan_id"],
-            "title": latest["title"],
-            "url": full_url,
-        }
-
-    async def _get_home_html_and_url(self) -> tuple[str, str]:
-        if self._home_html and self._home_url:
-            return self._home_html, self._home_url
-
-        async with self._session.get(
-            self._base_url,
-            headers=self._headers,
-            allow_redirects=True,
-            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
-            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
-        ) as resp:
-            text = await resp.text()
-            if resp.status >= 400:
-                raise ForaldreIntraError(f"Kunne ikke hente base url: HTTP {resp.status}")
-            return text, str(resp.url)
-
-    async def _get_text(self, url: str) -> str:
-        async with self._session.get(
-            url,
-            headers=self._headers,
-            allow_redirects=True,
-            max_line_size=_MAX_RESPONSE_HEADER_SIZE,
-            max_field_size=_MAX_RESPONSE_HEADER_SIZE,
-        ) as resp:
-            text = await resp.text()
-
-            if resp.status in (401, 403):
-                raise ForaldreIntraAuthError(f"Adgang nægtet: {url}")
-
-            final_url = str(resp.url)
-            if "/parent/" in url and "/parent/" not in final_url:
-                raise ForaldreIntraAuthError(
-                    f"Sessionen blev viderestillet væk fra parent-siden: {final_url}"
-                )
-
-            if resp.status >= 400:
-                raise ForaldreIntraError(f"HTTP {resp.status} ved hentning: {url}")
-
-            return text
+    # Backward-compatible aliases (2.x)
+    get_schedules_for_children = get_timetables_for_children
+    get_schedule_for_child = get_timetable_for_child

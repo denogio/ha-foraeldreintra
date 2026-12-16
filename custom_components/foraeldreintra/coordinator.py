@@ -6,10 +6,16 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import ForaldreIntraClient, ForaldreIntraAuthError, ForaldreIntraError
+from .api import (
+    ForaldreIntraAuthError,
+    ForaldreIntraClient,
+    ForaldreIntraError,
+    ForaldreIntraInvalidAuth,
+)
 from .const import (
     CONF_PASSWORD,
     CONF_SCHOOL_URL,
@@ -17,6 +23,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
 )
+from .weekplan_tasks import WeekplanTaskBuilder
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,7 +31,8 @@ _LOGGER = logging.getLogger(__name__)
 class ForaldreIntraCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.entry = entry
-        self.session = async_get_clientsession(hass)
+        # Own cookie jar: the SkoleIntra login must not leak into HA's shared session.
+        self.session = async_create_clientsession(hass)
         self.client = ForaldreIntraClient(
             session=self.session,
             username=entry.data[CONF_USERNAME],
@@ -33,6 +41,8 @@ class ForaldreIntraCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._last_good_data: dict[str, Any] | None = None
         self._consecutive_empty_homework_updates = 0
+        self.tasks = WeekplanTaskBuilder(hass, entry)
+        self.extras: Any = None
 
         super().__init__(
             hass,
@@ -44,11 +54,15 @@ class ForaldreIntraCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_update_options(self, new_entry: ConfigEntry) -> None:
         self.entry = new_entry
         self.async_set_updated_data(self.data)
-        self.async_request_refresh()
+        await self.async_request_refresh()
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             data = await self._fetch_children_homework_and_weekplans_with_retry()
+            if isinstance(data, dict) and hasattr(self, "tasks"):
+                data["weekplan_tasks"] = await self.tasks.async_build(
+                    getattr(self.client, "weekplan_models", {})
+                )
 
             if self._is_valid_result(data):
                 self._last_good_data = data
@@ -63,6 +77,9 @@ class ForaldreIntraCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return self._last_good_data
 
             raise UpdateFailed("Tomt datasæt modtaget og ingen tidligere data at falde tilbage på.")
+
+        except ForaldreIntraInvalidAuth as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
 
         except (ForaldreIntraAuthError, ForaldreIntraError) as err:
             if self._last_good_data is not None:
@@ -144,7 +161,12 @@ class ForaldreIntraCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return {
             "children": [
-                {"id": c.id, "name": c.name, "path_name": c.path_name}
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "path_name": c.path_name,
+                    "class_name": getattr(c, "class_name", None),
+                }
                 for c in children
             ],
             "items": items,

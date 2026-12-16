@@ -1,0 +1,136 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ForældreIntra",
+        "description": "Log in with the parent's SkoleIntra login (not UNI-Login/MitID).",
+        "data": {
+          "school_url": "School URL",
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in again",
+        "description": "The school ({school}) rejected the stored password. Enter the new one.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "auth": "Authentication failed.",
+      "cannot_connect": "Could not connect.",
+      "unknown": "Unknown error."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "Login updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "description": "Choose children and what should be exposed.",
+        "data": {
+          "selected_children": "Children",
+          "show_homework_sensors": "Show homework sensors",
+          "add_homework_markdown": "Add markdown to homework",
+          "show_timetable_calendars": "Show school timetable calendars",
+          "show_timetable_sensors": "Show independent school timetable sensors",
+          "include_weekplan_general": "Include General in combined weekly plan",
+          "include_weekplan_focus": "Include Focus in combined weekly plan",
+          "include_weekplan_schedule": "Include Schedule in combined weekly plan",
+          "show_weekplan_sensors": "Show combined weekly plan sensor",
+          "show_weekplan_general_sensors": "Show separate weekly plan general sensor",
+          "show_weekplan_focus_sensors": "Show separate weekly plan focus sensor",
+          "show_weekplan_schedule_sensors": "Show separate weekly plan schedule sensor",
+          "add_weekplan_markdown": "Add markdown to weekly plan",
+          "subject_aliases": "Subject aliases (e.g. HDS=Craft and Design, SVØ=Swimming)",
+          "teacher_aliases": "Teacher names (e.g. ABC=Anna Andersen)",
+          "hidden_timetable_subjects_by_child": "Hidden timetable subjects by child (e.g. {\"Anna\": [\"MELBAND\"], \"Bo\": [\"INDKOR\"]})",
+          "weekplan_derived_homework_enabled": "Add homework from the weekly plan to the homework list",
+          "weekplan_derived_homework_keywords": "Extra homework keywords (e.g. diktatord, øveord)",
+          "show_weekplan_tasks": "Show homework and reminders from the weekly plan",
+          "weekplan_llm_mode": "AI for weekly plans",
+          "weekplan_llm_entity": "AI Task entity (e.g. Google Generative AI)",
+          "show_messages": "Show messages",
+          "show_school_calendar": "Show school calendar",
+          "show_monthly_plans": "Show monthly plans (SFO, club, café)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "weekplan_llm_mode": {
+      "options": {
+        "off": "Off – rules only",
+        "fallback": "When the rules find nothing",
+        "always": "Always (AI replaces the rules)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "weekplan_tasks": {
+        "name": "Weekly plan tasks"
+      },
+      "messages": {
+        "name": "Messages"
+      },
+      "monthly_plan": {
+        "name": "Monthly plan"
+      },
+      "homework_all": {
+        "name": "Homework (all)"
+      },
+      "homework": {
+        "name": "Homework"
+      },
+      "timetable": {
+        "name": "Timetable"
+      },
+      "weekplan": {
+        "name": "Weekly plan"
+      },
+      "weekplan_general": {
+        "name": "Weekly plan general"
+      },
+      "weekplan_focus": {
+        "name": "Weekly plan focus"
+      },
+      "weekplan_schedule": {
+        "name": "Weekly plan schedule"
+      }
+    },
+    "calendar": {
+      "school_calendar": {
+        "name": "School calendar"
+      },
+      "monthly_plan_calendar": {
+        "name": "Monthly plan"
+      },
+      "timetable": {
+        "name": "Timetable"
+      }
+    },
+    "event": {
+      "new_item": {
+        "name": "New item",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_homework": "New homework",
+              "new_weekplan_task": "New weekly plan task",
+              "new_message": "New message",
+              "new_monthly_plan": "New monthly plan",
+              "new_school_event": "New school calendar event"
+            }
+          }
+        }
+      }
+    }
+  }
+}

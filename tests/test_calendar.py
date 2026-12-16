@@ -104,7 +104,7 @@ def test_calendar_fetches_each_week_in_requested_range():
 
     client = FakeClient()
     coordinator = SimpleNamespace(client=client, data={"timetables": {}})
-    entry = SimpleNamespace(entry_id="test-entry", options={})
+    entry = SimpleNamespace(entry_id="test-entry", options={}, data={})
     entity = ForaeldreIntraTimetableCalendar(
         coordinator,
         entry,

@@ -3,9 +3,17 @@
     "step": {
       "user": {
         "title": "ForældreIntra",
-        "description": "Indtast dine oplysninger for at hente ugeplan og lektier.",
+        "description": "Log ind med forældrens SkoleIntra-login (ikke UNI-Login/MitID).",
         "data": {
           "school_url": "Skolens URL (fx https://xxxx.m.skoleintra.dk/)",
+          "username": "Brugernavn",
+          "password": "Adgangskode"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log ind igen",
+        "description": "Skolen ({school}) afviste den gemte adgangskode. Indtast den nye.",
+        "data": {
           "username": "Brugernavn",
           "password": "Adgangskode"
         }
@@ -17,7 +25,8 @@
       "unknown": "Ukendt fejl."
     },
     "abort": {
-      "already_configured": "Denne konto er allerede sat op."
+      "already_configured": "Denne konto er allerede sat op.",
+      "reauth_successful": "Login er opdateret."
     }
   },
   "options": {
@@ -27,7 +36,6 @@
         "description": "Vælg hvilke børn der vises samt hvad der skal udstilles.",
         "data": {
           "selected_children": "Børn",
-          "display_period": "Visningsperiode",
           "show_homework_sensors": "Vis lektie-sensorer",
           "add_homework_markdown": "Tilføj markdown til lektier",
           "show_timetable_calendars": "Vis skoleskema som kalender",
@@ -43,8 +51,84 @@
           "subject_aliases": "Fag-oversættelser (fx HDS=Håndværk og Design, SVØ=Svømning)",
           "teacher_aliases": "Lærernavne (fx ABC=Anna Andersen)",
           "hidden_timetable_subjects_by_child": "Skjul fag pr. barn (fx {\"Anna\": [\"MELBAND\"], \"Bo\": [\"INDKOR\"]})",
-          "weekplan_derived_homework_enabled": "Tilføj afledte lektier fra ugeplan",
-          "weekplan_derived_homework_keywords": "Nøgleord til afledte lektier fra ugeplan (fx diktatord, øveord)"
+          "weekplan_derived_homework_enabled": "Tilføj lektier fra ugeplanen til lektielisten",
+          "weekplan_derived_homework_keywords": "Ekstra lektie-nøgleord (fx diktatord, øveord)",
+          "show_weekplan_tasks": "Vis lektier og husk fra ugeplanen",
+          "weekplan_llm_mode": "AI til ugeplan",
+          "weekplan_llm_entity": "AI Task-entitet (fx Google Generative AI)",
+          "show_messages": "Vis beskeder",
+          "show_school_calendar": "Vis skolekalender",
+          "show_monthly_plans": "Vis månedsplaner (SFO, klub, café)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "weekplan_llm_mode": {
+      "options": {
+        "off": "Fra – kun regler",
+        "fallback": "Når reglerne intet finder",
+        "always": "Altid (AI erstatter reglerne)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "weekplan_tasks": {
+        "name": "Ugeplan-opgaver"
+      },
+      "messages": {
+        "name": "Beskeder"
+      },
+      "monthly_plan": {
+        "name": "Månedsplan"
+      },
+      "homework_all": {
+        "name": "Lektier (alle)"
+      },
+      "homework": {
+        "name": "Lektier"
+      },
+      "timetable": {
+        "name": "Skoleskema"
+      },
+      "weekplan": {
+        "name": "Ugeplan"
+      },
+      "weekplan_general": {
+        "name": "Ugeplan generelt"
+      },
+      "weekplan_focus": {
+        "name": "Ugeplan fokus"
+      },
+      "weekplan_schedule": {
+        "name": "Ugeplan skema"
+      }
+    },
+    "calendar": {
+      "school_calendar": {
+        "name": "Skolekalender"
+      },
+      "monthly_plan_calendar": {
+        "name": "Månedsplan"
+      },
+      "timetable": {
+        "name": "Skoleskema"
+      }
+    },
+    "event": {
+      "new_item": {
+        "name": "Nyt",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_homework": "Ny lektie",
+              "new_weekplan_task": "Ny opgave i ugeplan",
+              "new_message": "Ny besked",
+              "new_monthly_plan": "Ny månedsplan",
+              "new_school_event": "Ny begivenhed i skolekalenderen"
+            }
+          }
         }
       }
     }

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.util import slugify
+from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
     DATA_HOMEWORK_STATUS_STORE,
@@ -37,6 +39,9 @@ from .const import (
     OPT_INCLUDE_WEEKPLAN_SCHEDULE,
     OPT_SELECTED_CHILDREN,
     OPT_SHOW_HOMEWORK_SENSORS,
+    OPT_SHOW_MESSAGES,
+    OPT_SHOW_MONTHLY_PLANS,
+    OPT_SHOW_WEEKPLAN_TASKS,
     OPT_SHOW_TIMETABLE_SENSORS,
     OPT_SHOW_WEEKPLAN_FOCUS_SENSORS,
     OPT_SHOW_WEEKPLAN_GENERAL_SENSORS,
@@ -48,6 +53,8 @@ from .const import (
     OPT_WEEKPLAN_DERIVED_HOMEWORK_KEYWORDS,
 )
 from .coordinator import ForaldreIntraCoordinator
+from .entity import account_device_info, child_device_info
+from .extras import ForaldreIntraExtrasCoordinator
 from .decoding import (
     _decode_child_name,
     _decode_display_value,
@@ -61,12 +68,7 @@ from .formatting import (
     _build_subject_alias_map,
     _build_teacher_alias_map,
     _build_weekplan_markdown,
-    _extract_practice_text_from_general_content,
-    _extract_year_from_weekplan,
-    _formatted_date_to_iso,
     _legacy_optional_subjects_to_hidden,
-    _lesson_matches_practice_marker,
-    _normalize_subject_value,
     _parse_keyword_lines,
     _plan_focus_only,
     _plan_general_only,
@@ -127,8 +129,9 @@ def _weekplan_keywords(entry: ConfigEntry) -> list[str]:
 
 def _derive_homework_from_weekplans(
     entry: ConfigEntry,
-    weeklyplans: dict[str, dict[str, Any]],
+    data: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    """Homework found in the weekly plans (rules, optionally AI) as homework items."""
     enabled = bool(
         entry.options.get(
             OPT_WEEKPLAN_DERIVED_HOMEWORK_ENABLED,
@@ -138,70 +141,24 @@ def _derive_homework_from_weekplans(
     if not enabled:
         return []
 
-    keywords = _weekplan_keywords(entry)
-    if not keywords:
-        return []
-
     derived: list[dict[str, Any]] = []
-
-    for child_name_raw, raw_plan in (weeklyplans or {}).items():
-        child_name = _decode_child_name(child_name_raw)
-        plan = _decode_weekplan(raw_plan or {})
-        items = plan.get("items", []) if isinstance(plan.get("items"), list) else []
-        days = plan.get("days", []) if isinstance(plan.get("days"), list) else []
-        year = _extract_year_from_weekplan(plan)
-
-        for general_item in items:
-            if general_item.get("type") != "general":
+    for child_name, tasks in ((data or {}).get("weekplan_tasks") or {}).items():
+        for task in tasks or []:
+            if task.get("type") != "homework" or not task.get("dato"):
                 continue
-
-            subject = (_decode_display_value(general_item.get("subject")) or "").strip()
-            subject_normalized = _normalize_subject_value(subject)
-            match = _extract_practice_text_from_general_content(
-                general_item.get("content_text") or "",
-                keywords,
+            derived.append(
+                {
+                    "barn": _decode_child_name(child_name),
+                    "dato": task["dato"],
+                    "fag": task.get("fag") or "Ukendt",
+                    "tekst": task.get("tekst") or "",
+                    "links": [],
+                    "source": "weekplan",
+                    "derived": True,
+                    "title": "Ugeplan",
+                    "kilde": task.get("kilde"),
+                }
             )
-            if not match:
-                continue
-
-            task_title, practice_text = match
-
-            for day in days:
-                lesson_plans = day.get("lesson_plans", []) if isinstance(day.get("lesson_plans"), list) else []
-                formatted_date = (_decode_display_value(day.get("formatted_date")) or "").strip()
-                iso_date = _formatted_date_to_iso(formatted_date, year)
-
-                if not iso_date:
-                    continue
-
-                for lesson in lesson_plans:
-                    lesson_subject = _normalize_subject_value(lesson.get("subject"))
-                    lesson_text = (_decode_display_value(lesson.get("content_text")) or "").strip()
-
-                    if not lesson_text:
-                        continue
-                    if subject_normalized and lesson_subject and lesson_subject != subject_normalized:
-                        continue
-                    if not _lesson_matches_practice_marker(lesson_text, task_title, keywords):
-                        continue
-
-                    derived.append(
-                        {
-                            "barn": child_name,
-                            "dato": iso_date,
-                            "fag": subject or "Ukendt fag",
-                            "tekst": f"{task_title}: {practice_text}",
-                            "links": [],
-                            "source": "weekplan",
-                            "derived": True,
-                            "title": task_title,
-                            "keyword_match": practice_text,
-                            "weekplan_day": day.get("day"),
-                            "weekplan_date": formatted_date,
-                        }
-                    )
-                    break
-
     derived = [_decode_homework_item(item) for item in derived]
     derived.sort(
         key=lambda x: ((x.get("dato") or ""), (x.get("barn") or ""), (x.get("fag") or ""))
@@ -214,11 +171,7 @@ def _merge_homework_items(
     data: dict[str, Any],
 ) -> list[dict[str, Any]]:
     base_items = [_decode_homework_item(item) for item in list((data or {}).get("items", []) or [])]
-    weeklyplans = {
-        _decode_child_name(child_name): _decode_weekplan(plan or {})
-        for child_name, plan in ((data or {}).get("weeklyplans", {}) or {}).items()
-    }
-    return base_items + _derive_homework_from_weekplans(entry, weeklyplans)
+    return base_items + _derive_homework_from_weekplans(entry, data or {})
 
 
 def _get_status_store(hass: HomeAssistant, entry: ConfigEntry) -> HomeworkStatusStore | None:
@@ -335,6 +288,16 @@ async def async_setup_entry(
         if show_weekplan_schedule_sensors:
             entities.append(ForaeldreIntraChildWeekplanScheduleSensor(coordinator, entry, child_name))
 
+        if entry.options.get(OPT_SHOW_WEEKPLAN_TASKS, True):
+            entities.append(WeekplanTasksSensor(coordinator, entry, child_name))
+
+        extras = getattr(coordinator, "extras", None)
+        if extras is not None:
+            if entry.options.get(OPT_SHOW_MESSAGES, True):
+                entities.append(MessagesSensor(extras, entry, child_name))
+            if entry.options.get(OPT_SHOW_MONTHLY_PLANS, True):
+                entities.append(MonthlyPlanSensor(extras, entry, child_name))
+
     async_add_entities(entities)
 
 
@@ -343,6 +306,8 @@ async def async_setup_entry(
 # ---------------------------------------------------------------------------
 
 class ForaeldreIntraBaseSensor(CoordinatorEntity[ForaldreIntraCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+
     def __init__(self, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._entry = entry
@@ -350,6 +315,13 @@ class ForaeldreIntraBaseSensor(CoordinatorEntity[ForaldreIntraCoordinator], Sens
     @property
     def available(self) -> bool:
         return self.coordinator.last_update_success
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        child = getattr(self, "_child", None)
+        if child:
+            return child_device_info(self._entry, child)
+        return account_device_info(self._entry)
 
     def _subject_alias_map(self) -> dict[str, str]:
         raw = self._entry.options.get(OPT_SUBJECT_ALIASES, DEFAULT_SUBJECT_ALIASES)
@@ -361,7 +333,7 @@ class ForaeldreIntraBaseSensor(CoordinatorEntity[ForaldreIntraCoordinator], Sens
 
 
 class ForaeldreIntraAllHomeworkSensor(ForaeldreIntraBaseSensor):
-    _attr_name = "ForældreIntra lektier (alle)"
+    _attr_translation_key = "homework_all"
     _attr_icon = "mdi:book-open-page-variant"
 
     def __init__(self, hass: HomeAssistant, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry) -> None:
@@ -394,7 +366,7 @@ class ForaeldreIntraChildHomeworkSensor(ForaeldreIntraBaseSensor):
         super().__init__(coordinator, entry)
         self._hass = hass
         self._child = _decode_child_name(child_name)
-        self._attr_name = f"ForældreIntra lektier ({self._child})"
+        self._attr_translation_key = "homework"
         self._attr_unique_id = f"{entry.entry_id}_homework_{slugify(self._child)}"
 
     @property
@@ -433,7 +405,7 @@ class ForaeldreIntraChildTimetableSensor(ForaeldreIntraBaseSensor):
     def __init__(self, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry, child_name: str) -> None:
         super().__init__(coordinator, entry)
         self._child = _decode_child_name(child_name)
-        self._attr_name = f"ForældreIntra skoleskema ({self._child})"
+        self._attr_translation_key = "timetable"
         self._attr_unique_id = f"{entry.entry_id}_schedule_{slugify(self._child)}"
 
     def _get_timetable(self) -> dict[str, Any]:
@@ -486,7 +458,7 @@ class ForaeldreIntraChildWeekplanSensor(ForaeldreIntraBaseSensor):
     def __init__(self, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry, child_name: str) -> None:
         super().__init__(coordinator, entry)
         self._child = _decode_child_name(child_name)
-        self._attr_name = f"ForældreIntra ugeplan ({self._child})"
+        self._attr_translation_key = "weekplan"
         self._attr_unique_id = f"{entry.entry_id}_weekplan_{slugify(self._child)}"
 
     def _get_plan(self) -> dict[str, Any]:
@@ -559,7 +531,7 @@ class ForaeldreIntraChildWeekplanGeneralSensor(ForaeldreIntraBaseSensor):
     def __init__(self, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry, child_name: str) -> None:
         super().__init__(coordinator, entry)
         self._child = _decode_child_name(child_name)
-        self._attr_name = f"ForældreIntra ugeplan generelt ({self._child})"
+        self._attr_translation_key = "weekplan_general"
         self._attr_unique_id = f"{entry.entry_id}_weekplan_general_{slugify(self._child)}"
 
     def _get_raw_plan(self) -> dict[str, Any]:
@@ -612,7 +584,7 @@ class ForaeldreIntraChildWeekplanFocusSensor(ForaeldreIntraBaseSensor):
     def __init__(self, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry, child_name: str) -> None:
         super().__init__(coordinator, entry)
         self._child = _decode_child_name(child_name)
-        self._attr_name = f"ForældreIntra ugeplan fokus ({self._child})"
+        self._attr_translation_key = "weekplan_focus"
         self._attr_unique_id = f"{entry.entry_id}_weekplan_focus_{slugify(self._child)}"
 
     def _get_raw_plan(self) -> dict[str, Any]:
@@ -665,7 +637,7 @@ class ForaeldreIntraChildWeekplanScheduleSensor(ForaeldreIntraBaseSensor):
     def __init__(self, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry, child_name: str) -> None:
         super().__init__(coordinator, entry)
         self._child = _decode_child_name(child_name)
-        self._attr_name = f"ForældreIntra ugeplan skema ({self._child})"
+        self._attr_translation_key = "weekplan_schedule"
         self._attr_unique_id = f"{entry.entry_id}_weekplan_schedule_{slugify(self._child)}"
 
     def _get_raw_plan(self) -> dict[str, Any]:
@@ -710,3 +682,160 @@ class ForaeldreIntraChildWeekplanScheduleSensor(ForaeldreIntraBaseSensor):
             )
 
         return attrs
+
+
+# ---------------------------------------------------------------------------
+# 3.0: weekplan tasks, messages and monthly plans
+# ---------------------------------------------------------------------------
+
+
+class WeekplanTasksSensor(ForaeldreIntraBaseSensor):
+    """Homework and reminders found in the child's weekly plan."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "weekplan_tasks"
+    _attr_icon = "mdi:clipboard-text-clock"
+    _unrecorded_attributes = frozenset({"tasks", "homework", "reminders"})
+
+    def __init__(
+        self, coordinator: ForaldreIntraCoordinator, entry: ConfigEntry, child_name: str
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._child = _decode_child_name(child_name)
+        self._attr_unique_id = f"{entry.entry_id}_weekplan_tasks_{slugify(self._child)}"
+
+    def _tasks(self) -> list[dict[str, Any]]:
+        all_tasks = (self.coordinator.data or {}).get("weekplan_tasks") or {}
+        today = dt_util.now().date().isoformat()
+        return [t for t in all_tasks.get(self._child, []) if not t.get("dato") or t["dato"] >= today]
+
+    @property
+    def native_value(self) -> int:
+        return len(self._tasks())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        tasks = self._tasks()
+        week = next((t.get("uge") for t in tasks if t.get("uge")), None)
+        return {
+            "barn": self._child,
+            "uge": week,
+            "tasks": tasks,
+            "homework": [t for t in tasks if t["type"] == "homework"],
+            "reminders": [t for t in tasks if t["type"] == "reminder"],
+        }
+
+
+class _ExtrasSensor(CoordinatorEntity[ForaldreIntraExtrasCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+    _key = ""
+
+    def __init__(
+        self, coordinator: ForaldreIntraExtrasCoordinator, entry: ConfigEntry, child_name: str
+    ) -> None:
+        super().__init__(coordinator)
+        self._entry = entry
+        self._child = _decode_child_name(child_name)
+        self._attr_unique_id = f"{entry.entry_id}_{self._key}_{slugify(self._child)}"
+        self._attr_device_info = child_device_info(entry, self._child)
+
+    def _area(self, key: str) -> list[dict[str, Any]]:
+        return list(((self.coordinator.data or {}).get(key) or {}).get(self._child, []))
+
+
+class MessagesSensor(_ExtrasSensor):
+    """Number of unread message threads; the newest threads as attributes."""
+
+    _key = "messages"
+    _attr_translation_key = "messages"
+    _attr_icon = "mdi:email-outline"
+    _unrecorded_attributes = frozenset({"conversations"})
+
+    @property
+    def native_value(self) -> int:
+        return sum(1 for c in self._area("messages") if c.get("is_unread"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        conversations = self._area("messages")
+        newest = conversations[0] if conversations else {}
+        return {
+            "barn": self._child,
+            "seneste_emne": newest.get("subject"),
+            "seneste_afsender": newest.get("sender"),
+            "seneste_dato": newest.get("date_text"),
+            "conversations": conversations,
+        }
+
+
+def _plan_day(plans: list[dict[str, Any]], day_iso: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for plan in plans:
+        for day in plan.get("days") or []:
+            if day.get("date") == day_iso and (day.get("activities") or day.get("extra")):
+                out.append(
+                    {
+                        "kind": plan.get("kind"),
+                        "activities": day.get("activities") or [],
+                        "extra": day.get("extra") or [],
+                    }
+                )
+    return out
+
+
+def _day_summary(entries: list[dict[str, Any]]) -> str:
+    parts = []
+    for e in entries:
+        text = ", ".join(e["activities"]) or ", ".join(e["extra"])
+        if text:
+            parts.append(f"{e['kind']}: {text}")
+    return " · ".join(parts)
+
+
+class MonthlyPlanSensor(_ExtrasSensor):
+    """Today's activity from the monthly plans (SFO, klub, café); full plans as attributes."""
+
+    _key = "monthly_plan"
+    _attr_translation_key = "monthly_plan"
+    _attr_icon = "mdi:calendar-month-outline"
+    _unrecorded_attributes = frozenset({"plans", "upcoming"})
+
+    @property
+    def native_value(self) -> str | None:
+        plans = self._area("monthly_plans")
+        if not plans:
+            return None
+        summary = _day_summary(_plan_day(plans, dt_util.now().date().isoformat()))
+        return (summary or "Intet planlagt")[:255]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        plans = self._area("monthly_plans")
+        today = dt_util.now().date()
+        upcoming: list[dict[str, Any]] = []
+        for offset in range(0, 14):
+            day = today + timedelta(days=offset)
+            entries = _plan_day(plans, day.isoformat())
+            if entries:
+                upcoming.append({"date": day.isoformat(), "entries": entries})
+        return {
+            "barn": self._child,
+            "i_dag": _day_summary(_plan_day(plans, today.isoformat())) or None,
+            "i_morgen": _day_summary(
+                _plan_day(plans, (today + timedelta(days=1)).isoformat())
+            )
+            or None,
+            "pdfs": [
+                {
+                    "kind": p.get("kind"),
+                    "title": p.get("title"),
+                    "year": p.get("year"),
+                    "month": p.get("month"),
+                    "file_name": p.get("file_name"),
+                    "pdf_path": p.get("pdf_path"),
+                }
+                for p in plans
+            ],
+            "upcoming": upcoming,
+            "plans": plans,
+        }
