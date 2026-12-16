@@ -1,310 +1,358 @@
-# ForældreIntra — Home Assistant integration + Lovelace-kort 📚🏫
+# ForældreIntra til Home Assistant
 
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+[![CI](https://github.com/denogio/ha-foraeldreintra/actions/workflows/ci.yml/badge.svg)](https://github.com/denogio/ha-foraeldreintra/actions/workflows/ci.yml)
 
-En dansk Home Assistant-løsning til at hente og vise data fra **ForældreIntra / SkoleIntra** direkte i Home Assistant.
+Lektier, ugeplaner, skoleskema, beskeder, skolekalender og månedsplaner fra ForældreIntra (SkoleIntra) direkte i Home Assistant. Med et familiekort, der viser hele familiens næste skoledag på ét sted.
 
-Projektet består af to dele:
+*[English version below](#english)*
 
-- **Integrationen** henter og eksponerer data som Home Assistant-entiteter
-- **Lovelace-kortet** viser lektierne i et læsbart og fleksibelt kort med custom editor
+![Familiekortet i lyst tema](https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/family-light.png)
 
-Løsningen er lavet til danske brugere og danske skoledata.
+## Indhold
 
----
+- [Det får du](#det-får-du)
+- [Installation](#installation)
+- [Opsætning](#opsætning)
+- [Entiteter](#entiteter)
+- [Kort](#kort)
+- [Tjenester](#tjenester)
+- [Hændelser og automatiseringer](#hændelser-og-automatiseringer)
+- [Månedsplaner som PDF](#månedsplaner-som-pdf)
+- [AI til ugeplanen](#ai-til-ugeplanen)
+- [Privatliv](#privatliv)
+- [Fejlsøgning](#fejlsøgning)
+- [Udvikling](#udvikling)
+- [Licens](#licens)
 
-## Hvad projektet indeholder
+## Det får du
 
-### Integration
-Integrationen opretter sensorer i Home Assistant med data fra ForældreIntra, så du kan bruge dem i dashboards, templates, automations og egne kort.
+- **Lektier** pr. barn og samlet, som du kan markere som lavet direkte fra dashboardet.
+- **Lektier og husk fra ugeplanen.** Lærerens fritekst bliver til konkrete opgaver med dato, fx "Husk idrætstøj" eller "Læs til torsdag".
+- **Skoleskema** som kalender og sensor, med vikarer og fraværende lærere markeret. Skemaet hentes fra SkoleIntras skemamodul og virker også, når ugeplanen ikke er udgivet.
+- **Ugeplan** samlet og opdelt i generelt, fokus og skema.
+- **Beskeder** med antal ulæste og seneste emne. Integrationen læser kun og markerer aldrig noget som læst.
+- **Skolekalender** med ture, arrangementer og ferier.
+- **Månedsplaner** fra SFO, klub og café, læst direkte fra PDF-bilag i beskederne og vist som kalender.
+- **Hændelser**, når der kommer nye lektier, beskeder, månedsplaner eller arrangementer, så du kan lave notifikationer.
+- **Familiekort og lektiekort**, der indlæses automatisk. Du skal ikke tilføje ressourcer selv.
+- **En enhed pr. barn** og danske og engelske navne på alle entiteter.
+- **Log ind igen fra brugerfladen**, hvis skolen afviser adgangskoden.
+- **Diagnostik**, hvor login og børnenes navne er fjernet.
 
-### Lovelace-kort
-Det medfølgende custom card gør det nemt at vise lektier direkte i dit dashboard med fokus på læsbarhed og fleksibilitet.
-
----
-
-## Funktioner ✨
-
-- Viser lektier fra en ForældreIntra-sensor i Home Assistant
-- Gruppering efter barn
-- Dato-overskrifter
-- Mulighed for at skjule/vises færdige lektier
-- Markér lektier som færdige / fortryd direkte fra kortet
-- Understøttelse af afledte lektier fra ugeplan
-- Separat skoleskema pr. barn som både kalender og sensor, uafhængigt af lærernes ugeplan
-- Vikarlektioner markeres i kalenderen, inklusive vikar og fraværende lærer når SkoleIntra viser det
-- Statusvisning som prik, venstre farvebar eller ingen indikator
-- Statusbadge med tekster som fx **Mangler** / **Færdig**
-- Mulighed for at vise/skjule:
-  - statusbadge
-  - filterknap
-  - toggle-knap
-  - badge for ugeplan
-  - børneoverskrift
-  - barn i meta
-  - dato-overskrifter
-- Compact-visning
-- Tilpasning af:
-  - titel
-  - fontstørrelser
-  - border radius
-  - baggrundslag og gennemsigtighed
-  - statusfarver
-- Custom editor i Lovelace UI
-
----
-
-## Hurtigt overblik
-
-### Det du får i praksis
-- Sensorer fra integrationen
-- Et custom Lovelace-kort til visning af lektier
-- En visuel editor til kortet
-- Mulighed for at tilpasse kortets udseende uden at skrive alt i YAML
-
----
+Integrationen bygger på Python-biblioteket [`foraeldreintra`](https://github.com/denogio/foraeldreintra), som også kan bruges uden Home Assistant.
 
 ## Installation
 
 ### HACS (anbefalet)
 
-1. Åbn **HACS**
-2. Gå til **Integrations**
-3. Tryk på **⋯ → Custom repositories**
-4. Tilføj dette repository som **Integration**
-5. Installer integrationen
-6. Genstart Home Assistant
-7. Gå til **Indstillinger → Enheder og tjenester**
-8. Tilføj integrationen **ForældreIntra**
+1. Åbn **HACS** og vælg **⋮ → Brugerdefinerede repositories**.
+2. Tilføj `https://github.com/denogio/ha-foraeldreintra` som typen **Integration**.
+3. Installér **ForældreIntra** og genstart Home Assistant.
 
-> Bemærk: Selve integrationen installeres via HACS som integration.
+### Manuelt
 
----
+Kopiér mappen `custom_components/foraeldreintra` til `config/custom_components/` og genstart Home Assistant.
 
-## Lovelace resource (kortets JavaScript)
+Integrationen er testet mod Home Assistant 2026.10 og nyere.
 
-Afhængigt af dit HACS-setup bliver resource-filerne måske tilføjet automatisk.
+## Opsætning
 
-Hvis kortet ikke dukker op i Lovelace-editoren:
+1. Gå til **Indstillinger → Enheder og tjenester → Tilføj integration** og vælg **ForældreIntra**.
+2. Indtast skolens adresse, fx `https://dinskole.m.skoleintra.dk/`, og dit forældrelogin til SkoleIntra.
 
-1. Gå til **Indstillinger → Betjeningspaneler → Ressourcer**
-2. Tilføj JavaScript-filerne
+   Brug det almindelige brugernavn og den adgangskode, du logger ind med på skolens ForældreIntra. UNI-Login og MitID understøttes ikke.
+3. Vælg bagefter under **Konfigurér**, hvilke børn og hvilke dele der skal vises.
+
+### Indstillinger
+
+| Indstilling | Standard | Beskrivelse |
+| --- | --- | --- |
+| Børn | alle | Hvilke børn der får entiteter. |
+| Vis lektie-sensorer | til | En lektiesensor pr. barn og en samlet. |
+| Vis skoleskema som kalender / sensor | til | Skoleskemaet som kalender og som sensor. |
+| Vis samlet ugeplan-sensor | til | Ugeplanen i én sensor med markdown. |
+| Separate sensorer for generelt, fokus og skema | fra | Ugeplanens dele hver for sig. |
+| Vis lektier og husk fra ugeplanen | til | Opgaver udtrukket af ugeplanens tekst. |
+| Tilføj lektier fra ugeplanen til lektielisten | fra | Lægger ugeplanens lektier ind i lektiesensoren. Ekstra nøgleord kan angives, fx `diktatord, øveord`. |
+| AI til ugeplan | fra | Se [AI til ugeplanen](#ai-til-ugeplanen). |
+| Vis beskeder / skolekalender / månedsplaner | til | Hentes hver 3. time og fejler uafhængigt af hinanden. |
+| Fag-oversættelser | tom | Én pr. linje, fx `HDS=Håndværk og Design`. |
+| Lærernavne | tom | Én pr. linje, fx `ABC=Anna Andersen`. |
+| Skjul fag pr. barn | tom | JSON, fx `{"Anna": ["MELBAND"]}`. Fjerner fagene fra skemaet. |
+
+Lektier, ugeplan og skema hentes hver time. Beskeder, skolekalender og månedsplaner hentes hver 3. time.
+
+## Entiteter
+
+Entitets-id'erne bygger på barnets navn. Eksemplerne bruger det opdigtede barn Anna Bøgh.
+
+| Entitet | Eksempel | Tilstand og vigtige attributter |
+| --- | --- | --- |
+| Lektier (alle) | `sensor.foraeldreintra_lektier_alle` | Antal lektier. `items` med `barn`, `dato`, `fag`, `tekst`, `links`, `homework_id`, `completed`. |
+| Lektier | `sensor.foraeldreintra_anna_bogh_lektier` | Som ovenfor for ét barn, plus `barn` og `klasse`. |
+| Ugeplan-opgaver | `sensor.foraeldreintra_anna_bogh_ugeplan_opgaver` | Antal. `homework`, `reminders`, `tasks`. |
+| Ugeplan | `sensor.foraeldreintra_anna_bogh_ugeplan` | Ugenummer. `days`, `items`, `markdown`, `class_or_group`. |
+| Ugeplan generelt / fokus / skema | `sensor.foraeldreintra_anna_bogh_ugeplan_generelt` | Valgfrie, slået fra som standard. |
+| Skoleskema | `sensor.foraeldreintra_anna_bogh_skoleskema` | Ugenummer. `days` og `lessons` med fag, lærer, lokale og vikar. |
+| Skoleskema | `calendar.foraeldreintra_anna_bogh_skoleskema` | Én begivenhed pr. lektion. |
+| Beskeder | `sensor.foraeldreintra_anna_bogh_beskeder` | Antal ulæste. `conversations`, `seneste_emne`, `seneste_afsender`. |
+| Skolekalender | `calendar.foraeldreintra_anna_bogh_skolekalender` | Skolens arrangementer, ture og ferier. |
+| Månedsplan | `sensor.foraeldreintra_anna_bogh_manedsplan` | Dagens aktivitet. `i_dag`, `i_morgen`, `upcoming`, `pdfs`. |
+| Månedsplan | `calendar.foraeldreintra_anna_bogh_manedsplan` | Én begivenhed pr. aktivitet i månedsplanen. |
+| Nyt | `event.foraeldreintra_nyt` | Se [Hændelser](#hændelser-og-automatiseringer). |
+
+## Kort
+
+Begge kort indlæses automatisk, når integrationen er sat op. Du skal ikke tilføje noget under **Betjeningspaneler → Ressourcer**. Har du en gammel ressource liggende fra en tidligere version, gør den ingen skade, men du kan fjerne den.
+
+### Familiekort
+
+Viser den næste skoledag for alle børn: lektier, husk, aktiviteter, vikarer, mødetid og fritid. Ved siden af står de kommende dage. Nederst vises ulæste beskeder og knapper til månedsplanerne. Før kl. 12 på en skoledag vises dagen i dag, ellers den næste skoledag.
+
+```yaml
+type: custom:foraeldreintra-family-card
+```
+
+| Mulighed | Standard | Beskrivelse |
+| --- | --- | --- |
+| `title` | ingen | Overskrift over datoen. |
+| `children` | alle | Liste med fornavne, fx `[Anna, Lars]`. |
+| `days_ahead` | `4` | Antal kommende skoledage, 0 til 10. `0` skjuler kolonnen. |
+| `show_messages` | `true` | Vis ulæste beskeder. |
+| `show_monthly_plan` | `true` | Vis knapper til månedsplanernes PDF'er. |
+| `show_calendar` | `true` | Vis arrangementer fra skolekalenderen. |
+| `compact` | `false` | Tættere layout. |
+| `focus_switch_hour` | `12` | Klokkeslæt, hvor kortet skifter fra i dag til næste skoledag. |
+
+<p>
+  <img src="https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/family-dark.png" alt="Familiekortet i mørkt tema" width="64%">
+  <img src="https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/family-mobile-light.png" alt="Familiekortet på en telefon" width="30%">
+</p>
+
+### Lektiekort
+
+En lektieliste med visuel editor, filtre og knapper til at markere lektier som lavet.
+
+```yaml
+type: custom:foraeldreintra-homework-card
+entity: sensor.foraeldreintra_lektier_alle
+title: Lektier
+```
+
+Alle muligheder kan sættes i kortets editor. De vigtigste er `display_period`, `group_by_child`, `compact`, `hide_completed`, `child_filter`, `subject_filter`, `child_aliases`, `subject_aliases`, `show_derived_items` og `status_indicator_style` (`dot`, `bar` eller `none`).
+
+![Lektiekortet](https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/homework-light.png)
+
+## Tjenester
+
+| Tjeneste | Felter | Beskrivelse |
+| --- | --- | --- |
+| `foraeldreintra.mark_homework_done` | `homework_id`, valgfrit `config_entry_id` | Markér en lektie som lavet. |
+| `foraeldreintra.mark_homework_undone` | `homework_id`, valgfrit `config_entry_id` | Fjern markeringen igen. |
+
+Markeringen gemmes kun i Home Assistant. Integrationen ændrer intet hos skolen.
+
+```yaml
+action: foraeldreintra.mark_homework_done
+data:
+  homework_id: 8b8a3af869d24400
+```
+
+## Hændelser og automatiseringer
+
+`event.foraeldreintra_nyt` udløses, når der dukker noget nyt op. Samme indhold sendes også som hændelsen `foraeldreintra_new_item` på Home Assistants event-bus. Første gang et område hentes, fx ved en ny installation eller når du slår beskeder til, registreres alt eksisterende stille, så du ikke får en bunke notifikationer for gammelt indhold.
+
+| `event_type` | Vigtige felter |
+| --- | --- |
+| `new_homework` | `barn`, `dato`, `fag`, `tekst`, `homework_id` |
+| `new_weekplan_task` | `barn`, `kind`, `dato`, `fag`, `tekst` |
+| `new_message` | `barn`, `emne`, `afsender`, `dato`, `uddrag`, `har_bilag` |
+| `new_monthly_plan` | `barn`, `kind`, `titel`, `maaned`, `aar`, `pdf_path` |
+| `new_school_event` | `barn`, `titel`, `start`, `slut`, `hele_dagen` |
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.foraeldreintra_nyt
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.event_type == 'new_message' }}"
+actions:
+  - action: notify.mobile_app_telefon
+    data:
+      title: "Ny besked til {{ trigger.to_state.attributes.barn }}"
+      message: "{{ trigger.to_state.attributes.emne }}"
+```
+
+## Månedsplaner som PDF
+
+Månedsplanerne fra SFO, klub og café sendes typisk som PDF-bilag til en besked. Integrationen finder dem, læser aktiviteterne ud til kalenderen og sensoren og gør selve PDF'en tilgængelig bag Home Assistants login:
+
 ```text
-/foraeldreintra-static/foraeldreintra-homework-card.js?v=1
-/foraeldreintra-static/foraeldreintra-homework-card-editor.js?v=1
-```
-4. Vælg typen **JavaScript Module**
-5. Genindlæs dashboardet
-
-Typisk vil stien være noget i stil med:
-
-
-> Tip: Hvis du oplever cache-problemer efter opdateringer, kan du tilføje versionsparameter til resource-URL'en, fx `?v=1.0.0`.
-
----
-
-## Hurtig start
-
-### Simpel opsætning
-
-```yaml
-type: custom:foraeldreintra-homework-card
-entity: sensor.foraeldreintra_lektier_alle
-title: Lektier
+GET /api/foraeldreintra/{entry_id}/pdf/{nøgle}
 ```
 
-### Eksempel med flere indstillinger
+Stien står i attributten `pdfs` på månedsplan-sensoren. Familiekortet henter den med dit Home Assistant-login og åbner den i en ny fane. Filerne ligger kun i hukommelsen og bliver aldrig lagt i `www`.
 
-```yaml
-type: custom:foraeldreintra-homework-card
-entity: sensor.foraeldreintra_lektier_alle
-title: Lektier
-display_period: current_and_future
-group_by_child: true
-compact: false
-show_status_badge: true
-show_filter_button: true
-show_toggle_button: true
-show_derived_badge: true
-show_date_headers: true
-show_child_header: true
-show_child_in_meta: true
-status_indicator_style: dot
-status_bar_width: 15
-status_color_open: "#ffb300"
-status_color_urgent: "#e53935"
-status_color_done: "#43a047"
-status_label_open: Mangler
-status_label_urgent: Mangler
-status_label_done: Færdig
-button_label_done: Færdig
-button_label_undo: Fortryd
-filter_label_show_completed: Vis færdige
-filter_label_hide_completed: Skjul færdige
-derived_badge_label: Fra ugeplan
-subject_title_font_size: "1,0"
-text_font_size: "1,0"
-date_font_size: "0,95"
-child_font_size: "0,95"
-button_font_size: "0,9"
-badge_font_size: "0,75"
-card_border_radius: 14
-outer_card_background_color: var(--card-background-color)
-outer_card_background_opacity: "0,35"
-group_card_background_color: var(--card-background-color)
-group_card_background_opacity: "0,55"
-item_card_background_color: var(--card-background-color)
-item_card_background_opacity: "0,75"
-hide_completed: false
-child_filter: []
-subject_filter: []
-child_aliases: {}
-subject_aliases: {}
-show_derived_items: true
-```
+## AI til ugeplanen
 
----
+Ugeplanens fritekst fortolkes som standard med faste regler. Hvis du har en AI Task-entitet, fx Google Generative AI eller OpenAI, kan du vælge den under indstillingerne:
 
-## Sådan virker det
+- **Fra**: kun regler.
+- **Som reserve**: AI bruges, når reglerne ikke finder noget.
+- **Altid**: AI læser hele ugeplanen.
 
-Integrationen opretter sensorer i Home Assistant med en liste af lektier i attributter.  
-Kortet læser disse data fra `hass.states` og viser dem i dashboardet.
+Ugeplanens tekst sendes til den AI-tjeneste, du vælger. Lad indstillingen stå på **Fra**, hvis du ikke ønsker det.
 
-Integrationen opretter desuden `ForældreIntra skoleskema (<barn>)` som kalender og sensor for hvert valgt barn. Hver lektion vises som en kalenderbegivenhed med fag, start- og sluttid. Vikarlektioner får `(vikar)` i kalenderens titel og vikardetaljerne i beskrivelsen. Sensorens tilstand er det aktuelle ugenummer, mens attributterne `days` og `lessons` indeholder de strukturerede rådata. Skoleskemaet hentes fra SkoleIntras separate skemamodul og virker derfor også, når ugeplanen ikke er publiceret.
+## Privatliv
 
-Under integrationens indstillinger kan fagforkortelser og lærerinitialer oversættes med `FORKORTELSE=Visningsnavn`, fx `HDS=Håndværk og Design`, `SVØ=Svømning` og `ABC=Anna Andersen`. Felterne understøtter én oversættelse pr. linje. SkoleIntras lektionsformat `LÆRER FAG LOKALE` opdeles i separate `teacher`, `subject` og `room`-felter, og kalenderen viser alle tre oplysninger. Timetable-sensoren bevarer samtidig råværdierne i felter med suffikset `_raw`.
-
-Fag kan skjules pr. barn under **Skjul fag pr. barn**, fx `{"Anna": ["MELBAND"], "Bo": ["INDKOR"]}`. Listen er en almindelig eksklusionsliste: fagkoderne på barnets liste fjernes fra både timetable-sensoren og kalenderen. Fagoversættelser bruges kun til navne og afgør ikke, om et fag vises.
-
-Kortet kan blandt andet bruge disse oplysninger fra lektiesensoren:
-
-- barn
-- fag
-- tekst
-- dato
-- status for færdig / ikke færdig
-- markering af afledte lektier fra ugeplan
-
----
-
-## Kortets vigtigste muligheder
-
-### Visning
-- `group_by_child` — gruppér efter barn
-- `compact` — kompakt visning
-- `display_period` — styr hvilke datoer der vises
-- `show_date_headers` — vis dato-overskrifter
-- `show_child_header` — vis overskrift for barn
-- `show_child_in_meta` — vis barn i meta-linjen
-
-### Elementer
-- `show_status_badge` — vis statusbadge
-- `show_filter_button` — vis knap til vis/skjul færdige
-- `show_toggle_button` — vis knap til færdig/fortryd
-- `show_derived_badge` — vis badge for ugeplan
-- `show_derived_items` — vis eller skjul afledte lektier
-
-### Status
-- `status_indicator_style: dot`
-- `status_indicator_style: bar`
-- `status_indicator_style: none`
-
-### Filtrering
-- `child_filter`
-- `subject_filter`
-
-### Alias
-- `child_aliases`
-- `subject_aliases`
-
-Det gør det muligt at omdøbe børn eller fag i visningen uden at ændre de rå data.
-
----
-
-## Custom editor
-
-Kortet har en visuel editor i Lovelace, hvor du kan ændre de vigtigste indstillinger uden at redigere YAML manuelt.
-
-Editoren gør det muligt at justere blandt andet:
-
-- entity
-- titel
-- periode
-- compact
-- gruppering
-- statusvisning
-- tekster
-- typografi
-- baggrundslag
-- gennemsigtighed
-- border radius
-
----
-
-## Vis/skjul færdige
-
-Kortet kan huske dit valg for **vis/skjul færdige** pr. entity i browseren, så præferencen ikke nulstilles hele tiden ved almindelig brug.
-
----
+- Brugernavn og adgangskode gemmes i Home Assistant og sendes kun til skolens SkoleIntra-adresse.
+- Integrationen sender kun læsende forespørgsler. Den markerer aldrig beskeder som læst og ændrer intet hos skolen.
+- Diagnostik fra integrationen fjerner login og erstatter børnenes navne med `child_1`, `child_2` og så videre.
 
 ## Fejlsøgning
 
-### Kortet viser ingen data
-- Kontrollér at integrationen er installeret korrekt
-- Kontrollér at sensoren findes
-- Kontrollér at sensoren faktisk har data i attributten `items`
-- Genstart Home Assistant efter installation eller opdatering
+- **Login fejler.** Tjek skolens adresse, og at du kan logge ind med samme brugernavn i en browser. Afviser skolen den gemte adgangskode, viser Home Assistant **Log ind igen** ved integrationen under **Enheder og tjenester**.
+- **Et område mangler**, fx beskeder. Skolen kan have slået modulet fra. Det påvirker ikke resten af integrationen.
+- **Kortet dukker ikke op.** Genindlæs browseren helt. Kortene hentes med integrationens version i adressen, så en opdatering henter automatisk den nye udgave.
+- **Fejl i loggen om layout.** SkoleIntra har ændret en side. Opret en issue, og vedhæft gerne diagnostik.
 
-### Kortet dukker ikke op i editoren
-- Kontrollér at resource-filerne er tilføjet under **Dashboards → Ressourcer**
-- Kontrollér at typen er **JavaScript Module**
-- Genindlæs dashboardet
-- Prøv hård refresh i browseren
+Slå fejlsøgningslog til med:
 
-### Ændringer i JavaScript slår ikke igennem
-Det skyldes ofte cache.
+```yaml
+logger:
+  logs:
+    custom_components.foraeldreintra: debug
+    foraeldreintra: debug
+```
 
-Prøv:
-- hård refresh
-- opdater resource-URL med fx `?v=1.0.0`
-- kontrollér at Home Assistant loader de rigtige filer
+## Udvikling
 
-### Entity selector eller editor opfører sig mærkeligt
-- Kontrollér at editor-filen er den nyeste version
-- Kontrollér at resource-stien peger på den rigtige fil
-- Tjek at der ikke findes gamle dubletter af samme resource
+Testene kører mod en rigtig Home Assistant via `pytest-homeassistant-custom-component`:
 
----
+```bash
+pip install -r requirements-test.txt home-assistant-frontend
+pytest -q tests/
+```
 
-## Status lige nu
+`home-assistant-frontend` skal matche den Home Assistant-version, som `pytest-homeassistant-custom-component` installerer. CI finder versionen automatisk.
 
-Denne release fokuserer på lektiekortet og stabilitet omkring:
-
-- custom editor
-- vis/skjul færdige
-- compact visning
-- HA-lignende titel
-- statusindikatorer
-- styling og læsbarhed
-
-Ugeplan-kort er planlagt som et separat kort og ikke som en tilstand i samme kort.
-
----
-
-## Målgruppe
-
-Denne integration er lavet til danske brugere med adgang til ForældreIntra / SkoleIntra og er derfor primært dokumenteret på dansk.
-
----
-
-## Bidrag og feedback
-
-Issues, forslag og forbedringer er meget velkomne.
-
-Hvis du finder fejl eller har idéer til nye funktioner, så opret gerne en issue i repository'et.
-
----
+Screenshots laves ud fra en opdigtet demoskole, se [`tools/screenshots/README.md`](tools/screenshots/README.md).
 
 ## Licens
 
-Tilføj den licens, du ønsker at bruge for projektet, fx MIT, hvis det er det du vælger.
+MIT. Projektet startede som en videreudvikling af [CagosDk/ha-foraeldreintra](https://github.com/CagosDk/ha-foraeldreintra). Ikoner fra [Lucide](https://lucide.dev) (ISC).
+
+Projektet er ikke tilknyttet eller godkendt af Skoleintra eller Itslearning.
+
+---
+
+<a id="english"></a>
+
+# ForældreIntra for Home Assistant (English)
+
+Homework, weekly plans, timetable, messages, school calendar and monthly plans from the Danish school platform ForældreIntra (SkoleIntra), straight into Home Assistant. Includes a family card that shows the whole family's next school day in one place.
+
+All entity names are translated to English. The cards themselves are in Danish, as is the school data.
+
+## Features
+
+- **Homework** per child and combined, with a done/undone toggle on the dashboard.
+- **Homework and reminders from the weekly plan.** The teacher's free text becomes dated tasks, such as "bring PE clothes" or "read by Thursday".
+- **Timetable** as a calendar and a sensor, with substitute and absent teachers marked. It comes from SkoleIntra's timetable module, so it works even when no weekly plan is published.
+- **Weekly plan**, combined and split into general, focus and schedule.
+- **Messages** with the unread count and latest subject. The integration only reads and never marks anything as read.
+- **School calendar** with trips, events and holidays.
+- **Monthly plans** from after-school care, clubs and cafés, parsed from PDF attachments and shown as a calendar.
+- **Events** for new homework, messages, monthly plans and school events, for notifications.
+- **Family card and homework card**, loaded automatically. No resources to add by hand.
+- **One device per child**, with Danish and English entity names.
+- **Re-authentication from the UI** when the school rejects the stored password.
+
+Built on the [`foraeldreintra`](https://github.com/denogio/foraeldreintra) Python library, which also works without Home Assistant.
+
+## Installation
+
+**HACS (recommended):** open HACS, choose **⋮ → Custom repositories**, add `https://github.com/denogio/ha-foraeldreintra` as an **Integration**, install **ForældreIntra** and restart Home Assistant.
+
+**Manual:** copy `custom_components/foraeldreintra` into `config/custom_components/` and restart.
+
+Tested against Home Assistant 2026.10 and later.
+
+## Setup
+
+1. Go to **Settings → Devices & services → Add integration** and pick **ForældreIntra**.
+2. Enter the school URL, such as `https://yourschool.m.skoleintra.dk/`, and your parent login for SkoleIntra. This is the plain username and password for the school's ForældreIntra. UNI-Login and MitID are not supported.
+3. Use **Configure** to choose children and features. The options match the Danish table above:
+   - children
+   - homework sensors
+   - timetable calendar and sensor
+   - weekly plan sensors
+   - weekly plan tasks
+   - homework derived from the weekly plan
+   - AI mode
+   - messages, school calendar and monthly plans
+   - subject and teacher aliases
+   - hidden subjects per child
+
+Homework, weekly plans and the timetable refresh hourly. Messages, the school calendar and monthly plans refresh every 3 hours, and each of them fails independently.
+
+## Entities
+
+Entity IDs are built from the child's name: `sensor.foraeldreintra_<child>_lektier`, `_ugeplan_opgaver`, `_ugeplan`, `_skoleskema`, `_beskeder` and `_manedsplan`; `calendar.foraeldreintra_<child>_skoleskema`, `_skolekalender` and `_manedsplan`; plus `sensor.foraeldreintra_lektier_alle` and `event.foraeldreintra_nyt`. See the Danish table for attributes.
+
+## Cards
+
+Both cards load automatically once the integration is set up.
+
+```yaml
+type: custom:foraeldreintra-family-card
+# optional: title, children: [Anna], days_ahead: 4, show_messages, show_monthly_plan,
+# show_calendar, compact, focus_switch_hour: 12
+```
+
+```yaml
+type: custom:foraeldreintra-homework-card
+entity: sensor.foraeldreintra_lektier_alle
+```
+
+The homework card has a visual editor for all its options.
+
+## Services
+
+- `foraeldreintra.mark_homework_done` and `foraeldreintra.mark_homework_undone` take `homework_id` and an optional `config_entry_id`.
+- The done state is stored only in Home Assistant. Nothing is changed at the school.
+
+## Events
+
+`event.foraeldreintra_nyt` fires `new_homework`, `new_weekplan_task`, `new_message`, `new_monthly_plan` and `new_school_event`. The same payload goes out as the `foraeldreintra_new_item` bus event. The first time an area is fetched, everything already there is recorded silently, so old content doesn't flood your notifications.
+
+## Monthly plan PDFs
+
+PDF attachments are served behind Home Assistant authentication at `/api/foraeldreintra/{entry_id}/pdf/{key}`. The path is in the monthly plan sensor's `pdfs` attribute. Files are kept in memory only and never written to `www`.
+
+## AI for the weekly plan
+
+The weekly plan is parsed with rules by default. You can pick an AI Task entity and use it as a fallback or always. The weekly plan text is then sent to that AI service.
+
+## Privacy
+
+- Credentials are stored in Home Assistant and only sent to the school's SkoleIntra address.
+- All requests to the school are read-only.
+- Diagnostics redact credentials and replace the children's names with `child_1`, `child_2` and so on.
+
+## Development
+
+```bash
+pip install -r requirements-test.txt home-assistant-frontend
+pytest -q tests/
+```
+
+The `home-assistant-frontend` version must match the Home Assistant version that `pytest-homeassistant-custom-component` installs.
+
+Screenshots are rendered from an invented demo school, see [`tools/screenshots/README.md`](tools/screenshots/README.md).
+
+## License
+
+MIT. This project started from [CagosDk/ha-foraeldreintra](https://github.com/CagosDk/ha-foraeldreintra). Icons by [Lucide](https://lucide.dev) (ISC). Not affiliated with or endorsed by Skoleintra or Itslearning.
