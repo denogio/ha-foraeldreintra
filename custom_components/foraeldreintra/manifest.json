@@ -13,6 +13,7 @@
     "foraeldreintra[pdf] @ https://github.com/denogio/foraeldreintra/releases/download/v0.1.1/foraeldreintra-0.1.1-py3-none-any.whl"
   ],
   "dependencies": [
+    "frontend",
     "http"
   ],
   "after_dependencies": [

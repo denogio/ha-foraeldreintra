@@ -37,7 +37,10 @@ jobs:
           python-version: "3.14"
 
       - name: Install test dependencies
-        run: pip install -r requirements-test.txt
+        run: |
+          pip install -r requirements-test.txt
+          # The frontend version Home Assistant itself pins (needed by add_extra_js_url).
+          pip install "$(grep -h '^home-assistant-frontend' "$(python -c 'import homeassistant, os; print(os.path.dirname(homeassistant.__file__))')/package_constraints.txt")"
 
       - name: pytest
         run: python -m pytest tests/ -q

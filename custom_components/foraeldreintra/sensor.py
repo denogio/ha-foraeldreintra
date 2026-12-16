@@ -381,8 +381,18 @@ class ForaeldreIntraChildHomeworkSensor(ForaeldreIntraBaseSensor):
         items = _decorate_homework_items(self._hass, self._entry, items)
         filtered = _filter_items(self._entry, items, child=self._child)
 
+        klasse = next(
+            (
+                c.get("class_name")
+                for c in (self.coordinator.data or {}).get("children", [])
+                if _decode_child_name(c.get("name") or "") == self._child
+            ),
+            None,
+        )
         attrs: dict[str, Any] = {
             "items": filtered,
+            "barn": self._child,
+            "klasse": klasse,
             "weekplan_derived_homework_enabled": bool(
                 self._entry.options.get(
                     OPT_WEEKPLAN_DERIVED_HOMEWORK_ENABLED,

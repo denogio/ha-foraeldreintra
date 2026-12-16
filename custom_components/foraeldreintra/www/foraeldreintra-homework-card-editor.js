@@ -723,7 +723,9 @@ class ForaeldreintraHomeworkCardEditor extends HTMLElement {
   }
 }
 
-customElements.define(
-  "foraeldreintra-homework-card-editor",
-  ForaeldreintraHomeworkCardEditor
-);
+if (!customElements.get("foraeldreintra-homework-card-editor")) {
+  customElements.define(
+    "foraeldreintra-homework-card-editor",
+    ForaeldreintraHomeworkCardEditor
+  );
+}

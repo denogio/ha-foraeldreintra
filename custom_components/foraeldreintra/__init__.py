@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -27,6 +28,14 @@ from .services import async_register_services, async_unregister_services
 from .tracker import NewItemTracker, collect_extras, collect_main
 
 
+STATIC_URL = "/foraeldreintra-static"
+CARD_FILES = (
+    "foraeldreintra-family-card.js",
+    "foraeldreintra-homework-card.js",
+    "foraeldreintra-homework-card-editor.js",
+)
+
+
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up via YAML (ikke brugt)."""
     static_path = Path(__file__).parent / "www"
@@ -34,7 +43,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
-                url_path="/foraeldreintra-static",
+                url_path=STATIC_URL,
                 path=str(static_path),
                 cache_headers=False,
             )
@@ -42,7 +51,23 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     )
     hass.http.register_view(MonthlyPlanPdfView(hass))
 
+    # Load the cards automatically, no Lovelace resource needed. The version
+    # query busts browser caches on upgrade; the files guard against being
+    # loaded twice (e.g. an old manually added resource).
+    version = await _integration_version(hass)
+    for name in CARD_FILES:
+        add_extra_js_url(hass, f"{STATIC_URL}/{name}?v={version}")
+
     return True
+
+
+async def _integration_version(hass: HomeAssistant) -> str:
+    from homeassistant.loader import async_get_integration
+
+    try:
+        return str((await async_get_integration(hass, DOMAIN)).version or "0")
+    except Exception:  # noqa: BLE001
+        return "0"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

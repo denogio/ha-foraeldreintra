@@ -1317,10 +1317,12 @@ class ForaeldreIntraHomeworkCard extends HTMLElement {
   }
 }
 
-customElements.define("foraeldreintra-homework-card", ForaeldreIntraHomeworkCard);
+if (!customElements.get("foraeldreintra-homework-card")) {
+  customElements.define("foraeldreintra-homework-card", ForaeldreIntraHomeworkCard);
+}
 
 window.customCards = window.customCards || [];
-window.customCards.push({
+if (!window.customCards.some((c) => c.type === "foraeldreintra-homework-card")) window.customCards.push({
   type: "foraeldreintra-homework-card",
   name: "ForældreIntra Homework Card",
   description: `Viser lektier og giver mulighed for at markere dem som lavet. (v${FORAELDREINTRA_HOMEWORK_CARD_VERSION})`,

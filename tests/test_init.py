@@ -302,3 +302,13 @@ async def test_selecting_children_keeps_all_their_entities(hass, enable_integrat
     # The selected child keeps all of its entities (same registry entries).
     assert {k: v for k, v in before.items() if "anna" in k}.items() <= after.items()
     assert "sensor.foraeldreintra_anna_bogh_ugeplan_generelt" in after
+
+
+async def test_cards_are_loaded_automatically(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
+    assert any("foraeldreintra-family-card.js?v=3.0.0" in u for u in urls)
+    client_files = {u.split("?")[0].rsplit("/", 1)[-1] for u in urls}
+    assert {"foraeldreintra-homework-card.js", "foraeldreintra-homework-card-editor.js"} <= client_files
