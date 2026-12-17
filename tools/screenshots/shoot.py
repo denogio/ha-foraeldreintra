@@ -28,6 +28,8 @@ SHOTS = [
     ("homework-light.png", "theme=light&view=homework", (1100, 900)),
     ("messages-light.png", "theme=light&view=messages&open=" + quote("Pakkeliste til lejrskolen"), (760, 900)),
     ("messages-dark.png", "theme=dark&view=messages&open=" + quote("Pakkeliste til lejrskolen"), (760, 900)),
+    ("messages-reply-light.png", "theme=light&view=messages&write=reply&open=" + quote("Pakkeliste til lejrskolen"), (760, 900)),
+    ("messages-new-dark.png", "theme=dark&view=messages&write=new", (760, 900)),
 ]
 
 
@@ -108,6 +110,226 @@ def check_messages_card(browser, base: str) -> list[str]:
     context.close()
     problems += check_messages_children(browser, base)
     problems += check_mark_read(browser, base)
+    problems += check_reply(browser, base)
+    problems += check_new_message(browser, base)
+    return problems
+
+
+def _open_page(browser, base: str, query: str):
+    context = browser.new_context(viewport={"width": 760, "height": 1200}, locale="da-DK", timezone_id="Europe/Copenhagen")
+    page = context.new_page()
+    page.goto(f"{base}?theme=light&view=messages&{query}")
+    page.wait_for_function("window.__ready === true")
+    return context, page, page.locator("foraeldreintra-messages-card")
+
+
+def _focused_id(page) -> str:
+    return page.evaluate("(document.activeElement && document.activeElement.shadowRoot && document.activeElement.shadowRoot.activeElement || {}).id || ''")
+
+
+def _calls(page, service: str) -> list[dict]:
+    return [c for c in page.evaluate("window.__calls") if c["service"] == service]
+
+
+def check_reply(browser, base: str) -> list[str]:
+    """Svar in an open thread: sent once, text kept over re-renders, and the error when it fails."""
+    problems: list[str] = []
+    text = "Tak for listen.\n\nVi låner en sovepose."
+    context, page, card = _open_page(browser, base, "open=" + quote("Pakkeliste til lejrskolen"))
+    button = card.locator("button[data-reply]")
+    if button.count() != 1:
+        problems.append("messages: an open thread has no Svar button")
+        context.close()
+        return problems
+    button.click()
+    page.wait_for_timeout(100)
+    box = card.locator("textarea[data-reply-text]")
+    if box.count() != 1 or not _focused_id(page).startswith("fim-reply-"):
+        problems.append("messages: Svar does not open a focused reply box")
+    if "Svar til Mette Madsen" not in card.locator(".compose.reply .label").inner_text():
+        problems.append("messages: the reply box does not say who it goes to")
+    card.locator("button[data-reply-send]").click()
+    page.wait_for_timeout(100)
+    if "Skriv et svar først" not in " ".join(card.locator('.compose.reply [role="alert"]').all_inner_texts()) or _calls(page, "reply_message"):
+        problems.append("messages: an empty reply is not stopped in the card")
+    box.fill(text)
+    card.locator("button.mark").click()  # re-renders the card
+    page.wait_for_timeout(400)
+    if card.locator("textarea[data-reply-text]").input_value() != text:
+        problems.append("messages: the reply text is lost when the card re-renders")
+    send = card.locator("button[data-reply-send]")
+    send.click()
+    page.wait_for_timeout(50)
+    if send.get_attribute("aria-disabled") != "true" or "Sender" not in send.inner_text():
+        problems.append("messages: the reply button is not busy while sending")
+    send.click(force=True)  # a second click while busy must not send again
+    page.wait_for_timeout(600)
+    calls = _calls(page, "reply_message")
+    if len(calls) != 1:
+        problems.append(f"messages: {len(calls)} reply calls, want exactly 1")
+    elif calls[0]["data"] != {"thread_id": "31", "text": text, "child": "103"}:
+        problems.append(f"messages: reply sent with {calls[0]['data']}")
+    if "Svaret er sendt til Mette Madsen" not in " ".join(card.locator('[role="status"]').all_inner_texts()):
+        problems.append("messages: no confirmation after a reply")
+    if card.locator("textarea[data-reply-text]").count() or not _focused_id(page).startswith("fim-reply-btn-"):
+        problems.append("messages: after sending, the box stays open or focus is not on Svar")
+    if card.locator(".panel .msg").count() != 3:
+        problems.append(f"messages: the thread shows {card.locator('.panel .msg').count()} messages after a reply, want 3")
+    context.close()
+
+    context, page, card = _open_page(browser, base, "fail=reply&open=" + quote("Pakkeliste til lejrskolen"))
+    card.locator("button[data-reply]").click()
+    page.wait_for_timeout(100)
+    card.locator("textarea[data-reply-text]").fill(text)
+    card.locator("button[data-reply-send]").click()
+    page.wait_for_timeout(600)
+    alert = " ".join(card.locator('.compose.reply [role="alert"]').all_inner_texts())
+    if "Sendte beskeder" not in alert:
+        problems.append(f"messages: a failed reply shows {alert!r}, not the integration's error")
+    if card.locator("textarea[data-reply-text]").input_value() != text or card.locator('button[data-reply-send][aria-disabled="true"]').count():
+        problems.append("messages: a failed reply loses the text or leaves the button disabled")
+    context.close()
+    return problems
+
+
+def check_new_message(browser, base: str) -> list[str]:
+    """Ny besked: child, recipients, subject, text, a confirm step, sent once."""
+    problems: list[str] = []
+    context, page, card = _open_page(browser, base, "")
+    card.locator("button[data-new-open]").click()
+    page.wait_for_timeout(100)
+    if card.locator(".compose.new").count() != 1 or _focused_id(page) != "fim-new-child":
+        problems.append("messages: Ny besked does not open a form with focus on Barn")
+        context.close()
+        return problems
+    if card.locator("button[data-new-open]").count():
+        problems.append("messages: Ny besked is still offered while writing one")
+    card.locator("#fim-new-send").click()
+    page.wait_for_timeout(100)
+    alert = " ".join(card.locator('.compose.new [role="alert"]').all_inner_texts())
+    if "vælg et barn, vælg en modtager, skriv et emne og skriv en besked" not in alert:
+        problems.append(f"messages: missing fields say {alert!r}")
+    card.locator("#fim-new-child").select_option("Anna Bøgh")
+    page.wait_for_timeout(500)
+    calls = _calls(page, "get_message_recipients")
+    if len(calls) != 1 or calls[0]["data"] != {"child": "Anna Bøgh"} or not calls[0]["returnResponse"]:
+        problems.append(f"messages: recipients fetched with {calls}")
+    if card.locator("#fim-new-to optgroup").count() != 2 or card.locator("#fim-new-to option[value]:not([value=''])").count() != 5:
+        problems.append("messages: the recipient list is not grouped into Medarbejdere and Ledelse")
+    for rid in ("s2", "m1"):
+        card.locator("#fim-new-to").select_option(rid)
+        page.wait_for_timeout(100)
+    if card.locator(".chip").count() != 2 or card.locator("#fim-new-to option[value='s2']").count():
+        problems.append("messages: chosen recipients are not shown as chips, or still offered")
+    card.locator("button[data-new-remove='m1']").click()
+    page.wait_for_timeout(100)
+    if card.locator(".chip").count() != 1 or _focused_id(page) != "fim-new-to":
+        problems.append("messages: removing a recipient does not work or loses focus")
+    card.locator("#fim-new-to").select_option("m1")
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-subject").fill("Annas fravær")
+    if card.locator("#fim-new-count").inner_text() != "12/50":
+        problems.append(f"messages: the subject counter says {card.locator('#fim-new-count').inner_text()}")
+    if card.locator("#fim-new-subject").get_attribute("maxlength") != "50":
+        problems.append("messages: the subject is not limited to 50 characters")
+    card.locator("#fim-new-text").fill("Anna er hos tandlægen tirsdag.")
+    card.locator("#fim-new-send").click()
+    page.wait_for_timeout(100)
+    question = card.locator("#fim-new-question")
+    if question.count() != 1 or "Karen Klasselærer og Skolens kontor" not in question.inner_text() or "Annas indbakke" not in question.inner_text():
+        problems.append("messages: no confirm step naming recipients and child before sending")
+        context.close()
+        return problems
+    if _calls(page, "send_message") or _focused_id(page) != "fim-new-confirm":
+        problems.append("messages: Send besked sends without confirming, or focus is not on Ja, send")
+    if card.locator("#fim-new-subject").get_attribute("readonly") is None or card.locator("#fim-new-to").count():
+        problems.append("messages: the message can still be changed while confirming")
+    card.locator("#fim-new-edit").click()
+    page.wait_for_timeout(100)
+    if question.count() or _focused_id(page) != "fim-new-text":
+        problems.append("messages: Ret beskeden does not go back to the form")
+    card.locator("#fim-new-send").click()
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-confirm").click()
+    page.wait_for_timeout(50)
+    card.locator("#fim-new-confirm").click(force=True)  # busy: must not send again
+    page.wait_for_timeout(50)
+    if card.locator('#fim-new-confirm[aria-disabled="true"]').count() != 1:
+        problems.append("messages: a click while sending leaves the busy state")
+    card.locator("#fim-new-confirm").click(force=True)
+    page.wait_for_timeout(600)
+    sent = _calls(page, "send_message")
+    want = {"child": "Anna Bøgh", "recipients": ["s2", "m1"], "subject": "Annas fravær", "text": "Anna er hos tandlægen tirsdag."}
+    if len(sent) != 1 or sent[0]["data"] != want:
+        problems.append(f"messages: send_message called {len(sent)} times with {[c['data'] for c in sent]}")
+    if card.locator(".compose.new").count() or "Beskeden er sendt til Karen Klasselærer og Skolens kontor" not in card.locator(".sent-note").inner_text():
+        problems.append("messages: no confirmation after sending a new message")
+    if _focused_id(page) != "fim-new-open":
+        problems.append("messages: focus is not back on Ny besked after sending")
+
+    # Teachers differ per child: changing child clears the recipients. Anna's list is cached.
+    card.locator("button[data-new-open]").click()
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-child").select_option("Anna Bøgh")
+    page.wait_for_timeout(200)
+    card.locator("#fim-new-to").select_option("s2")
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-child").select_option("Jonas Bøgh")
+    page.wait_for_timeout(500)
+    if card.locator(".chip").count() or len(_calls(page, "get_message_recipients")) != 2:
+        problems.append("messages: a new child keeps the old recipients, or Anna's list is fetched again")
+    card.locator("#fim-new-to").select_option("s4")
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-subject").fill("Svømning")
+    card.locator("#fim-new-text").fill("Hej")
+    card.locator("#fim-new-send").click()
+    page.wait_for_timeout(100)
+    if "til Per Pedersen fra Jonas' indbakke" not in card.locator("#fim-new-question").inner_text():
+        problems.append(f"messages: after changing child the message goes to {card.locator('#fim-new-question').inner_text()!r}")
+    card.locator("#fim-new-edit").click()
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-cancel").click()
+    page.wait_for_timeout(100)
+    if card.locator(".compose.new").count() or _focused_id(page) != "fim-new-open":
+        problems.append("messages: Annuller does not close the form")
+
+    # One child chosen in the filter is picked for you.
+    card.locator("button.seg.kid").nth(2).click()
+    page.wait_for_timeout(100)
+    card.locator("button[data-new-open]").click()
+    page.wait_for_timeout(500)
+    if card.locator("#fim-new-child").input_value() != "Lars Bøgh" or card.locator("#fim-new-to optgroup").count() == 0:
+        problems.append("messages: with one child chosen, Ny besked does not start with that child")
+    context.close()
+
+    context, page, card = _open_page(browser, base, "fail=recipients")
+    card.locator("button[data-new-open]").click()
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-child").select_option("Anna Bøgh")
+    page.wait_for_timeout(500)
+    if "Kunne ikke hente modtagere" not in " ".join(card.locator('[role="alert"]').all_inner_texts()) or card.locator("#fim-new-retry").count() != 1:
+        problems.append("messages: a failed recipient list shows no error and no Prøv igen")
+    context.close()
+
+    context, page, card = _open_page(browser, base, "fail=send")
+    card.locator("button[data-new-open]").click()
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-child").select_option("Anna Bøgh")
+    page.wait_for_timeout(500)
+    card.locator("#fim-new-to").select_option("s1")
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-subject").fill("Spørgsmål")
+    card.locator("#fim-new-text").fill("Hej")
+    card.locator("#fim-new-send").click()
+    page.wait_for_timeout(100)
+    card.locator("#fim-new-confirm").click()
+    page.wait_for_timeout(600)
+    alert = " ".join(card.locator('.compose.new [role="alert"]').all_inner_texts())
+    if "Sendte beskeder" not in alert or card.locator("#fim-new-text").input_value() != "Hej":
+        problems.append(f"messages: a failed send shows {alert!r} or loses the message")
+    if card.locator("#fim-new-send").count() != 1:
+        problems.append("messages: after a failed send, Send besked is not offered again")
+    context.close()
     return problems
 
 
@@ -276,7 +498,7 @@ def main() -> int:
                     if signed != "true" or "authSig=" not in (href or ""):
                         problems.append(f"{name}: monthly plan link not signed: {href}")
 
-            if name.startswith("messages"):
+            if name.startswith("messages") and "open=" in query:
                 for needed in ("Pakkeliste til lejrskolen", "sovepose", "Pakkeliste.pdf"):
                     if needed not in text:
                         problems.append(f"{name}: {needed!r} not rendered")

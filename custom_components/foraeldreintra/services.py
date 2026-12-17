@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
@@ -18,11 +20,21 @@ SERVICE_MARK_HOMEWORK_DONE = "mark_homework_done"
 SERVICE_MARK_HOMEWORK_UNDONE = "mark_homework_undone"
 SERVICE_GET_MESSAGE = "get_message"
 SERVICE_MARK_MESSAGE_READ = "mark_message_read"
+SERVICE_GET_MESSAGE_RECIPIENTS = "get_message_recipients"
+SERVICE_REPLY_MESSAGE = "reply_message"
+SERVICE_SEND_MESSAGE = "send_message"
 
 ATTR_HOMEWORK_ID = "homework_id"
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 ATTR_THREAD_ID = "thread_id"
 ATTR_READ = "read"
+ATTR_CHILD = "child"
+ATTR_TEXT = "text"
+ATTR_SUBJECT = "subject"
+ATTR_RECIPIENTS = "recipients"
+
+SUBJECT_MAX_LENGTH = 50
+TEXT_MAX_LENGTH = 10000
 
 SERVICE_SCHEMA = vol.Schema(
     {
@@ -44,6 +56,42 @@ MARK_MESSAGE_READ_SCHEMA = vol.Schema(
         vol.Optional(ATTR_READ, default=True): cv.boolean,
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
+)
+
+
+GET_MESSAGE_RECIPIENTS_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CHILD): cv.string,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+_TEXT = vol.All(cv.string, vol.Length(min=1, max=TEXT_MAX_LENGTH))
+
+REPLY_MESSAGE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_THREAD_ID): cv.string,
+        vol.Required(ATTR_TEXT): _TEXT,
+        vol.Optional(ATTR_CHILD): cv.string,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+SEND_MESSAGE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CHILD): cv.string,
+        vol.Required(ATTR_RECIPIENTS): vol.All(cv.ensure_list, [cv.string], vol.Length(min=1)),
+        vol.Required(ATTR_SUBJECT): vol.All(
+            cv.string, vol.Strip, vol.Length(min=1, max=SUBJECT_MAX_LENGTH)
+        ),
+        vol.Required(ATTR_TEXT): _TEXT,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+NOT_CONFIRMED = (
+    "Beskeden blev ikke bekræftet sendt: {err}. "
+    "Tjek Sendte beskeder på ForældreIntra, før du prøver igen."
 )
 
 
@@ -130,6 +178,69 @@ async def _mark_message_read(hass: HomeAssistant, call: ServiceCall) -> None:
         raise ServiceValidationError(f"Beskedtråden {thread_id} er ikke i beskedlisten")
 
 
+def _find_child(hass: HomeAssistant, call: ServiceCall) -> tuple[Any, Any]:
+    """The extras coordinator and child named in a service call."""
+    key = call.data[ATTR_CHILD]
+    for entry_id in _target_entry_ids(hass, call.data.get(ATTR_CONFIG_ENTRY_ID)):
+        extras = getattr(_get_coordinator(hass, entry_id), "extras", None)
+        child = extras.find_child(key) if extras is not None else None
+        if child is not None:
+            return extras, child
+    raise ServiceValidationError(f"Der er intet barn, der hedder {key}")
+
+
+async def _get_message_recipients(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Staff and school management the parent can write to about a child."""
+    extras, child = _find_child(hass, call)
+    try:
+        recipients = await extras.async_recipients(child)
+    except ForaeldreIntraError as err:
+        raise HomeAssistantError(f"Kunne ikke hente modtagere: {err}") from err
+    return {
+        "child": child.name,
+        "child_id": child.id,
+        "recipients": [r.to_dict() for r in recipients],
+    }
+
+
+async def _reply_message(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Reply once to the sender of a listed thread."""
+    thread_id = call.data[ATTR_THREAD_ID]
+    child = None
+    entry_ids = _target_entry_ids(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+    if ATTR_CHILD in call.data:
+        extras, child = _find_child(hass, call)
+        candidates = [extras]
+    else:
+        candidates = [getattr(_get_coordinator(hass, e), "extras", None) for e in entry_ids]
+    for extras in candidates:
+        if extras is None:
+            continue
+        try:
+            sent_for = await extras.async_reply(thread_id, call.data[ATTR_TEXT], child)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        except ForaeldreIntraError as err:
+            raise HomeAssistantError(NOT_CONFIRMED.format(err=err)) from err
+        if sent_for is not None:
+            return {"child": sent_for}
+    raise ServiceValidationError(f"Beskedtråden {thread_id} er ikke i beskedlisten")
+
+
+async def _send_message(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Write a new message to staff or school management."""
+    extras, child = _find_child(hass, call)
+    try:
+        names = await extras.async_send_message(
+            child, call.data[ATTR_RECIPIENTS], call.data[ATTR_SUBJECT], call.data[ATTR_TEXT]
+        )
+    except ValueError as err:
+        raise ServiceValidationError(str(err)) from err
+    except ForaeldreIntraError as err:
+        raise HomeAssistantError(NOT_CONFIRMED.format(err=err)) from err
+    return {"child": child.name, "recipients": names}
+
+
 async def async_register_services(hass: HomeAssistant) -> None:
     """Register integration services."""
     if hass.services.has_service(DOMAIN, SERVICE_MARK_HOMEWORK_DONE):
@@ -191,6 +302,41 @@ async def async_register_services(hass: HomeAssistant) -> None:
         schema=MARK_MESSAGE_READ_SCHEMA,
     )
 
+    async def async_get_message_recipients(call: ServiceCall) -> ServiceResponse:
+        return await _get_message_recipients(hass, call)
+
+    async def async_reply_message(call: ServiceCall) -> ServiceResponse:
+        return await _reply_message(hass, call)
+
+    async def async_send_message(call: ServiceCall) -> ServiceResponse:
+        return await _send_message(hass, call)
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_GET_MESSAGE_RECIPIENTS,
+        async_get_message_recipients,
+        schema=GET_MESSAGE_RECIPIENTS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    # Sending writes to the school: admins only, never retried.
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_REPLY_MESSAGE,
+        async_reply_message,
+        schema=REPLY_MESSAGE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_SEND_MESSAGE,
+        async_send_message,
+        schema=SEND_MESSAGE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
 
 async def async_unregister_services(hass: HomeAssistant) -> None:
     """Unregister integration services."""
@@ -203,5 +349,11 @@ async def async_unregister_services(hass: HomeAssistant) -> None:
     if hass.services.has_service(DOMAIN, SERVICE_GET_MESSAGE):
         hass.services.async_remove(DOMAIN, SERVICE_GET_MESSAGE)
 
-    if hass.services.has_service(DOMAIN, SERVICE_MARK_MESSAGE_READ):
-        hass.services.async_remove(DOMAIN, SERVICE_MARK_MESSAGE_READ)
+    for service in (
+        SERVICE_MARK_MESSAGE_READ,
+        SERVICE_GET_MESSAGE_RECIPIENTS,
+        SERVICE_REPLY_MESSAGE,
+        SERVICE_SEND_MESSAGE,
+    ):
+        if hass.services.has_service(DOMAIN, service):
+            hass.services.async_remove(DOMAIN, service)

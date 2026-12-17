@@ -51,7 +51,7 @@ get_message:
 
 mark_message_read:
   name: Markér besked som læst
-  description: Markerer en tråd fra beskedlisten som læst (eller ulæst) på ForældreIntra, for hvert barn der har den. Det er det eneste, integrationen ændrer hos skolen. Kun for administratorer.
+  description: Markerer en tråd fra beskedlisten som læst (eller ulæst) på ForældreIntra, for hvert barn der har den. Ud over at sende beskeder er det det eneste, integrationen ændrer hos skolen. Kun for administratorer.
   fields:
     thread_id:
       name: Tråd-ID
@@ -66,6 +66,93 @@ mark_message_read:
       default: true
       selector:
         boolean:
+    config_entry_id:
+      name: Config entry ID
+      description: Valgfrit. Bruges hvis du har mere end én Foraeldreintra-integration.
+      required: false
+      selector:
+        text:
+
+get_message_recipients:
+  name: Hent beskedmodtagere
+  description: Henter de medarbejdere og ledere på skolen, du kan skrive til om et barn. Kun for administratorer.
+  fields:
+    child:
+      name: Barn
+      description: Barnets fornavn, fulde navn eller ID.
+      required: true
+      example: Anna
+      selector:
+        text:
+    config_entry_id:
+      name: Config entry ID
+      description: Valgfrit. Bruges hvis du har mere end én Foraeldreintra-integration.
+      required: false
+      selector:
+        text:
+
+reply_message:
+  name: Svar på besked
+  description: Sender et svar til afsenderen af en tråd fra beskedlisten på ForældreIntra, ligesom "Svar" på skolens side. Svaret sendes én gang, også når søskende deler tråden, og tråden bliver markeret som læst. Kun for administratorer.
+  fields:
+    thread_id:
+      name: Tråd-ID
+      description: Trådens ID. Står i beskedsensorens conversations-attribut og i new_message-hændelsen.
+      required: true
+      selector:
+        text:
+    text:
+      name: Tekst
+      description: Svaret som almindelig tekst. En tom linje giver et nyt afsnit.
+      required: true
+      selector:
+        text:
+          multiline: true
+    child:
+      name: Barn
+      description: Valgfrit. Hvilket barns indbakke svaret sendes fra, hvis flere børn har tråden.
+      required: false
+      selector:
+        text:
+    config_entry_id:
+      name: Config entry ID
+      description: Valgfrit. Bruges hvis du har mere end én Foraeldreintra-integration.
+      required: false
+      selector:
+        text:
+
+send_message:
+  name: Send besked
+  description: Skriver en ny besked til medarbejdere eller ledelse på ForældreIntra. Beskeden sendes én gang og prøves aldrig igen automatisk. Kun for administratorer.
+  fields:
+    child:
+      name: Barn
+      description: Barnets fornavn, fulde navn eller ID. Beskeden sendes fra barnets indbakke.
+      required: true
+      example: Anna
+      selector:
+        text:
+    recipients:
+      name: Modtagere
+      description: Modtagernes ID (fx initialer) eller fulde navn, som get_message_recipients viser dem.
+      required: true
+      example: '["KH"]'
+      selector:
+        text:
+          multiple: true
+    subject:
+      name: Emne
+      description: Højst 50 tegn.
+      required: true
+      selector:
+        text:
+    text:
+      name: Tekst
+      description: Beskeden som almindelig tekst. En tom linje giver et nyt afsnit.
+      required: true
+      selector:
+        text:
+          multiline: true
     config_entry_id:
       name: Config entry ID
       description: Valgfrit. Bruges hvis du har mere end én Foraeldreintra-integration.

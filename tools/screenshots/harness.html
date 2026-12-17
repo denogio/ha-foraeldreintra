@@ -83,6 +83,23 @@
       if (e.threads) Object.assign(threads, e.threads);
     }
     let markStamp = 0;
+    // Invented staff for the demo school; the integration returns { recipients: [{ id, name, group }] }.
+    const RECIPIENTS = {
+      "101": [["s1", "Lise Lærer", "Staff"], ["s2", "Karen Klasselærer", "Staff"], ["s3", "Bent Bach", "Staff"], ["m1", "Skolens kontor", "SchoolManagement"], ["m2", "Hanne Skoleleder", "SchoolManagement"]],
+      "102": [["s4", "Per Pedersen", "Staff"], ["s5", "SFO", "Staff"], ["m1", "Skolens kontor", "SchoolManagement"]],
+      "103": [["s6", "Mette Madsen", "Staff"], ["s7", "Ulla Ulriksen", "Staff"], ["m1", "Skolens kontor", "SchoolManagement"]],
+    };
+    const fails = (params.get("fail") || "").split(",");
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    window.__calls = [];
+    const childOf = (key) => {
+      const k = String(key).toLowerCase();
+      return Object.values(states).find((st) => {
+        const a = st.attributes;
+        return Array.isArray(a.conversations) && (String(a.barn).toLowerCase() === k || String(a.barn).split(" ")[0].toLowerCase() === k
+          || a.conversations.some((c) => String(c.child_id) === k));
+      });
+    };
     // Real HA sends a new hass object on each state change.
     const hass = {
       language: "da", locale: { language: "da", time_format: "24" }, themes: { darkMode: theme === "dark" },
@@ -105,10 +122,43 @@
           description: ev.description || "", location: ev.location || "",
         }));
       },
-      callService: async (domain, service, data) => {
+      callService: async (domain, service, data, target, notify, returnResponse) => {
         if (domain !== "foraeldreintra") return;
+        if (["get_message_recipients", "reply_message", "send_message"].includes(service)) {
+          window.__calls.push({ service, data: JSON.parse(JSON.stringify(data)), returnResponse: !!returnResponse });
+          await wait(Number(params.get("delay") || 250));
+        }
+        if (service === "get_message_recipients") {
+          if (fails.includes("recipients")) throw new Error("school unavailable");
+          const st = childOf(data.child);
+          const id = st && st.attributes.conversations[0].child_id;
+          return { context: {}, response: { child: st.attributes.barn, recipients: (RECIPIENTS[id] || []).map(([rid, name, group]) => ({ id: rid, name, group })) } };
+        }
+        if (service === "reply_message") {
+          if (fails.includes("reply")) throw { error: { message: "Beskeden blev ikke bekræftet sendt: timeout. Tjek Sendte beskeder på ForældreIntra, før du prøver igen." } };
+          // The school adds the reply to the thread: a new latest message, like after a poll.
+          for (const st of Object.values(states)) {
+            for (const c of (st.attributes.conversations || [])) {
+              if (c.thread_id !== data.thread_id) continue;
+              c.latest_message_id += 1;
+              c.messages_count = (c.messages_count || 1) + 1;
+              const t = threads[c.thread_path];
+              if (t) t.messages.push({ id: c.latest_message_id, subject: t.subject, sender: "Demo Bøgh", sent: null, sent_text: "lige nu", text: data.text, html: "", recipients: [], attachments: [] });
+            }
+            if ((st.attributes.conversations || []).some((c) => c.thread_id === data.thread_id)) {
+              markStamp += 1;
+              st.last_updated = new RealDate(NOW + markStamp * 1000).toISOString();
+            }
+          }
+          setTimeout(() => card.hass = { ...hass, states: JSON.parse(JSON.stringify(states)) }, 0);
+          return { context: {}, response: { child: data.child } };
+        }
+        if (service === "send_message") {
+          if (fails.includes("send")) throw { error: { message: "Beskeden blev ikke bekræftet sendt: timeout. Tjek Sendte beskeder på ForældreIntra, før du prøver igen." } };
+          return { context: {} };
+        }
         if (service === "mark_message_read") {
-          if (params.get("fail") === "mark") throw new Error("school unavailable");
+          if (fails.includes("mark")) throw new Error("school unavailable");
           markStamp += 1;
           const stamp = new RealDate(NOW + markStamp * 1000).toISOString();
           for (const st of Object.values(states)) {
@@ -147,10 +197,12 @@
       card.setConfig(config);
     }
     document.getElementById("card-host").appendChild(card);
-    card.hass = hass;
+    // Like HA: the card gets its own state objects, never the ones the harness changes.
+    const fresh = () => ({ ...hass, states: JSON.parse(JSON.stringify(states)) });
+    card.hass = fresh();
     // let async calendar fetches settle, then re-render once more
     await new Promise((r) => setTimeout(r, 300));
-    card.hass = { ...hass };
+    card.hass = fresh();
     await new Promise((r) => setTimeout(r, 100));
     if (openSubject) {
       for (const btn of card.shadowRoot.querySelectorAll("button.head")) {
@@ -158,6 +210,38 @@
       }
       await new Promise((r) => setTimeout(r, 200));
     }
+    // Screenshots of writing: write=reply opens Svar in the open thread, write=new fills in a new message.
+    const write = params.get("write");
+    const root = card.shadowRoot;
+    const type = async (sel, text) => {
+      const el = root.querySelector(sel);
+      el.focus();
+      el.value = text;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(50);
+    };
+    const choose = async (sel, value) => {
+      const el = root.querySelector(sel);
+      el.value = value;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(Number(params.get("delay") || 250) + 150);
+    };
+    if (write === "reply") {
+      root.querySelector("button[data-reply]").click();
+      await wait(100);
+      await type("textarea[data-reply-text]", "Tak for listen. Lars har ikke nogen sovepose, så vi låner en af hans fætter.\n\nVenlig hilsen\nDemo");
+      root.querySelector("textarea[data-reply-text]").blur();
+    } else if (write === "new") {
+      root.querySelector("button[data-new-open]").click();
+      await wait(100);
+      await choose("#fim-new-child", "Anna Bøgh");
+      await choose("#fim-new-to", "s2");
+      await choose("#fim-new-to", "m1");
+      await type("#fim-new-subject", "Annas fravær i næste uge");
+      await type("#fim-new-text", "Hej Karen\n\nAnna er hos tandlægen tirsdag fra kl. 10 og kommer i skole bagefter.\n\nVenlig hilsen\nDemo");
+      root.querySelector("#fim-new-text").blur();
+    }
+    await wait(100);
     window.__ready = true;
   }
   main().catch((e) => { window.__errors.push(String(e)); window.__ready = true; });

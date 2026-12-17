@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from foraeldreintra import (
     CalendarEvent,
     Child,
+    CommunicationError,
     Conversation,
     HomeworkItem,
     InvalidCredentialsError,
@@ -19,16 +20,18 @@ from foraeldreintra import (
     MonthlyPlan,
     MonthlyPlanDay,
     MonthlyPlanRef,
+    Recipient,
     Timetable,
     WeekPlan,
     WeekPlanDay,
 )
 import pytest
+import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 
 from homeassistant.config_entries import ConfigEntryState, SOURCE_REAUTH
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -56,6 +59,10 @@ class FakeSchool:
         self.thread_calls = 0
         self.marked: list[tuple[str, str, int, bool]] = []
         self.downloads: list[str] = []
+        self.recipient_calls = 0
+        self.replies: list[tuple[str, str, int, str]] = []
+        self.sent: list[tuple[str, list[str], str, str]] = []
+        self.send_error: Exception | None = None
         FakeSchool.instances.append(self)
 
     @staticmethod
@@ -161,6 +168,26 @@ class FakeSchool:
         self.marked.append(
             (child.id, conversation.thread_id, conversation.latest_inbox_message_id, read)
         )
+
+    async def message_recipients(self, child):
+        self.recipient_calls += 1
+        return [
+            Recipient(id="KH", name="Karen Holm", group="Staff"),
+            Recipient(id="MM", name="Mette Madsen", group="Staff"),
+            Recipient(id="LL", name="Lise Leder", group="SchoolManagement"),
+        ]
+
+    async def reply(self, child, conversation, text):
+        if self.send_error:
+            raise self.send_error
+        self.replies.append(
+            (child.id, conversation.thread_id, conversation.latest_inbox_message_id, text)
+        )
+
+    async def send_message(self, child, recipients, subject, text):
+        if self.send_error:
+            raise self.send_error
+        self.sent.append((child.id, [r.id for r in recipients], subject, text))
 
     async def download(self, attachment):
         self.downloads.append(attachment.url)
@@ -338,7 +365,7 @@ async def test_cards_are_loaded_automatically(hass, enable_integration, school, 
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
-    assert any("foraeldreintra-family-card.js?v=3.3.0" in u for u in urls)
+    assert any("foraeldreintra-family-card.js?v=3.4.0" in u for u in urls)
     client_files = {u.split("?")[0].rsplit("/", 1)[-1] for u in urls}
     assert {"foraeldreintra-homework-card.js", "foraeldreintra-messages-card.js", "foraeldreintra-homework-card-editor.js"} <= client_files
 
@@ -480,3 +507,113 @@ async def test_mark_message_read_is_admin_only(
             context=Context(user_id=hass_read_only_user.id),
         )
     assert school.instances[-1].marked == []
+
+
+# ----------------------------------------------------------------------------- writing messages
+
+
+async def _call(hass, service, data, user=None):
+    return await hass.services.async_call(
+        DOMAIN, service, data, blocking=True, return_response=True,
+        context=Context(user_id=user.id) if user else None,
+    )
+
+
+async def test_get_message_recipients(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    result = await _call(hass, "get_message_recipients", {"child": "anna"})
+    assert result["child"] == "Anna Bøgh"
+    assert result["child_id"] == "101"
+    assert [r["id"] for r in result["recipients"]] == ["KH", "MM", "LL"]
+    assert result["recipients"][2] == {"id": "LL", "name": "Lise Leder", "group": "SchoolManagement"}
+    await _call(hass, "get_message_recipients", {"child": "101"})
+    assert school.instances[-1].recipient_calls == 1  # cached
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "get_message_recipients", {"child": "Lars"})
+
+
+async def test_reply_message(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    fake = school.instances[-1]
+    result = await _call(hass, "reply_message", {"thread_id": "1", "text": "Tak!"})
+    assert result == {"child": "Anna Bøgh"}
+    assert fake.replies == [("101", "1", 9, "Tak!")]
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "reply_message", {"thread_id": "999", "text": "Tak"})
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "reply_message", {"thread_id": "2", "text": "Tak", "child": "Anna"})
+    with pytest.raises(vol.Invalid):
+        await _call(hass, "reply_message", {"thread_id": "1", "text": ""})
+    assert len(fake.replies) == 1
+
+
+async def test_reply_to_a_shared_thread_is_sent_once(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    fake = school.instances[-1]
+    fake.conversations_by_child["102"] = [fake._conv("1", "Juleklip", "Lise Lærer", unread=True)]
+    await hass.data[DOMAIN][entry.entry_id].extras.async_refresh()
+    await _call(hass, "reply_message", {"thread_id": "1", "text": "Tak"})
+    assert [r[0] for r in fake.replies] == ["101"]
+    await _call(hass, "reply_message", {"thread_id": "1", "text": "Tak", "child": "Jonas"})
+    assert [r[0] for r in fake.replies] == ["101", "102"]
+
+
+async def test_send_message(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    fake = school.instances[-1]
+    result = await _call(
+        hass,
+        "send_message",
+        {"child": "Jonas", "recipients": ["kh", "Mette Madsen", "KH"], "subject": " Syg ",
+         "text": "Jonas er syg i dag."},
+    )
+    assert result == {"child": "Jonas Bøgh", "recipients": ["Karen Holm", "Mette Madsen"]}
+    assert fake.sent == [("102", ["KH", "MM"], "Syg", "Jonas er syg i dag.")]
+
+
+async def test_send_message_refuses_bad_input(hass, enable_integration, school, entry):
+    await _setup(hass, entry)
+    fake = school.instances[-1]
+    ok = {"child": "Anna", "recipients": "KH", "subject": "Syg", "text": "Anna er syg."}
+    with pytest.raises(ServiceValidationError, match="Ole"):
+        await _call(hass, "send_message", {**ok, "recipients": ["KH", "Ole"]})
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "send_message", {**ok, "child": "Lars"})
+    for bad in ({"subject": "x" * 51}, {"subject": "  "}, {"text": ""}, {"recipients": []}):
+        with pytest.raises(vol.Invalid):
+            await _call(hass, "send_message", {**ok, **bad})
+    assert fake.sent == []
+    await _call(hass, "send_message", ok)
+    assert fake.sent == [("101", ["KH"], "Syg", "Anna er syg.")]
+
+
+async def test_failed_send_tells_you_to_check_before_retrying(
+    hass, enable_integration, school, entry
+):
+    await _setup(hass, entry)
+    school.instances[-1].send_error = CommunicationError("HTTP 500")
+    for service, data in (
+        ("send_message", {"child": "Anna", "recipients": "KH", "subject": "S", "text": "T"}),
+        ("reply_message", {"thread_id": "1", "text": "T"}),
+    ):
+        with pytest.raises(HomeAssistantError, match="Tjek Sendte beskeder") as err:
+            await _call(hass, service, data)
+        assert not isinstance(err.value, ServiceValidationError)
+
+
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [
+        ("get_message_recipients", {"child": "Anna"}),
+        ("reply_message", {"thread_id": "1", "text": "Tak"}),
+        ("send_message", {"child": "Anna", "recipients": "KH", "subject": "S", "text": "T"}),
+    ],
+)
+async def test_writing_services_are_admin_only(
+    hass, enable_integration, school, entry, hass_read_only_user, service, data
+):
+    await _setup(hass, entry)
+    with pytest.raises(Unauthorized):
+        await _call(hass, service, data, hass_read_only_user)
+    fake = school.instances[-1]
+    assert (fake.replies, fake.sent, fake.recipient_calls) == ([], [], 0)

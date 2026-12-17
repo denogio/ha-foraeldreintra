@@ -2,6 +2,20 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.4.0
+
+### Nyt
+
+- **Svar** i en åben besked på beskedkortet. Svaret går til afsenderen af den seneste besked, du har fået i tråden, ligesom Svar på ForældreIntra, og kommer over skolens citat. Tråden hentes igen bagefter, så dit svar står i den.
+- **Ny besked** øverst på beskedkortet: vælg barn, modtagere blandt barnets lærere og skolens ledelse, emne (højst 50 tegn) og tekst. Kortet spørger, før beskeden sendes, og nævner modtagerne og barnets indbakke.
+- **Tjenesterne `foraeldreintra.get_message_recipients`, `foraeldreintra.reply_message` og `foraeldreintra.send_message`.** Kun for administratorer.
+- Beskeder sendes én gang og prøves aldrig igen af sig selv. Fejler det, siger fejlen, at beskeden ikke blev bekræftet sendt, og at du skal tjekke **Sendte beskeder** på ForældreIntra, før du prøver igen.
+
+### Ændret
+
+- Kræver biblioteket `foraeldreintra` 0.3.0, som kan svare og sende beskeder.
+- README's afsnit om privatliv er rettet: integrationen ændrer noget hos skolen, men kun når en administrator selv markerer eller sender en besked.
+
 ## 3.3.0
 
 ### Nyt
@@ -105,6 +119,20 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.4.0
+
+### New
+
+- **Svar** (reply) in an open message on the messages card. The reply goes to the sender of the latest message you received in the thread, like Svar at ForældreIntra, above the school's quote. The thread is fetched again afterwards, so your reply shows in it.
+- **Ny besked** (new message) at the top of the messages card: pick a child, recipients among the child's teachers and the school management, a subject (at most 50 characters) and the text. The card asks before sending, naming the recipients and the child's inbox.
+- **The services `foraeldreintra.get_message_recipients`, `foraeldreintra.reply_message` and `foraeldreintra.send_message`.** Administrators only.
+- Messages are sent once and never retried automatically. If sending fails, the error says the message was not confirmed sent and to check **Sendte beskeder** at ForældreIntra before trying again.
+
+### Changed
+
+- Requires the `foraeldreintra` library 0.3.0, which can reply and send messages.
+- The README's privacy section is corrected: the integration changes things at the school, but only when an administrator marks or sends a message.
 
 ## 3.3.0
 

@@ -32,7 +32,7 @@ Lektier, ugeplaner, skoleskema, beskeder, skolekalender og månedsplaner fra For
 - **Lektier og husk fra ugeplanen.** Lærerens fritekst bliver til konkrete opgaver med dato, fx "Husk idrætstøj" eller "Læs til torsdag".
 - **Skoleskema** som kalender og sensor, med vikarer og fraværende lærere markeret. Skemaet hentes fra SkoleIntras skemamodul og virker også, når ugeplanen ikke er udgivet.
 - **Ugeplan** samlet og opdelt i generelt, fokus og skema.
-- **Beskeder** med antal ulæste og seneste emne. Åbn en besked i beskedkortet for at læse hele tråden og hente bilag. Integrationen læser kun. Den eneste undtagelse er **Markér som læst**, som du selv trykker på.
+- **Beskeder** med antal ulæste og seneste emne. Åbn en besked i beskedkortet for at læse hele tråden og hente bilag, **svar** på den eller **skriv en ny besked** til skolen. Integrationen ændrer kun noget hos skolen, når du selv sender en besked eller trykker **Markér som læst**.
 - **Skolekalender** med ture, arrangementer og ferier.
 - **Månedsplaner** fra SFO, klub og café, læst direkte fra PDF-bilag i beskederne og vist som kalender.
 - **Hændelser**, når der kommer nye lektier, beskeder, månedsplaner eller arrangementer, så du kan lave notifikationer.
@@ -149,6 +149,10 @@ Alle muligheder kan sættes i kortets editor. De vigtigste er `display_period`, 
 
 Skolens beskeder til alle børn i én liste, nyeste først. Tryk på en besked for at læse hele tråden og åbne bilag. En besked, der er sendt til flere af børnene, vises kun én gang med hvert barns forbogstav. Øverst vælger du **Alle børn** eller et eller flere børn ud fra deres forbogstav, og **Alle** og **Ulæste** skifter mellem alle beskeder og kun de ulæste. Valget af børn huskes på den enhed, du bruger. Ulæst betyder ulæst på ForældreIntra: beskeden markeres ikke som læst på skolens side, når du åbner den her. Det gør først knappen **Markér som læst** i den åbne besked, og bagefter kan du markere den som ulæst igen. En besked til flere af børnene markeres for dem alle.
 
+**Svar og skriv til skolen.** **Svar** i en åben besked skriver til afsenderen af den seneste besked, du har fået i tråden, ligesom Svar på ForældreIntra. Dit svar kommer over skolens citat af tråden. En besked til flere af børnene får ét svar, sendt fra det første barns indbakke. **Ny besked** øverst på kortet: vælg barn, en eller flere modtagere blandt barnets lærere og skolens ledelse, et emne på højst 50 tegn og selve beskeden. Før beskeden sendes, spørger kortet, om den skal sendes til de valgte modtagere fra barnets indbakke. Beskeder sendes én gang og prøves aldrig igen af sig selv. Fejler det, så tjek **Sendte beskeder** på ForældreIntra, før du prøver igen, for skolen kan have modtaget den. Bilag kan ikke sendes. Bemærk, at ForældreIntra selv markerer tråden som læst, når et svar skrives.
+
+<img src="https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/messages-reply-light.png" alt="Beskedkortet med et svar under en åben tråd" width="49%"> <img src="https://raw.githubusercontent.com/denogio/ha-foraeldreintra/main/docs/images/messages-new-dark.png" alt="En ny besked til to modtagere i mørkt tema" width="49%">
+
 **Beskeder kan være følsomme.** Kortet viser dem kun for Home Assistant-administratorer, og tråde, bilag og `get_message` afviser andre brugere. Læg kortet på et dashboard med **Kun administrator** slået til, se [`beskeder.yaml`](docs/dashboards/beskeder.yaml), og ikke på en fælles vægskærm. Beskedsensorens antal og seneste emne kan alle brugere med adgang til Home Assistant stadig læse, for Home Assistant har ikke rettigheder pr. entitet.
 
 ```yaml
@@ -175,8 +179,23 @@ Tre færdige dashboards ligger i [`docs/dashboards`](docs/dashboards). Indsæt d
 | `foraeldreintra.mark_homework_undone` | `homework_id`, valgfrit `config_entry_id` | Fjern markeringen igen. |
 | `foraeldreintra.get_message` | `thread_id`, valgfrit `config_entry_id` | Returnerer hele beskedtråden med tekst, afsender, tidspunkt og bilag. Kun tråde fra beskedsensoren kan hentes, og kun administratorer må kalde den. |
 | `foraeldreintra.mark_message_read` | `thread_id`, valgfrit `read` (standard `true`) og `config_entry_id` | Markerer tråden som læst på ForældreIntra, eller som ulæst med `read: false`, for hvert barn der har den. Kun for administratorer. |
+| `foraeldreintra.get_message_recipients` | `child` (navn, fornavn eller id), valgfrit `config_entry_id` | Returnerer dem, barnet kan skrive til: `recipients` med `id`, `name` og `group` (`Staff` eller `SchoolManagement`). Kun for administratorer. |
+| `foraeldreintra.reply_message` | `thread_id`, `text`, valgfrit `child` og `config_entry_id` | Svarer afsenderen af den seneste besked i tråden. Sendes én gang. Kun for administratorer. |
+| `foraeldreintra.send_message` | `child`, `recipients` (id'er eller navne fra `get_message_recipients`), `subject` (højst 50 tegn), `text`, valgfrit `config_entry_id` | Sender en ny besked fra barnets indbakke. Sendes én gang. Kun for administratorer. |
 
-Lektiemarkeringen gemmes kun i Home Assistant. Det eneste, integrationen ændrer hos skolen, er læst og ulæst via `mark_message_read`.
+Lektiemarkeringen gemmes kun i Home Assistant. Integrationen ændrer kun noget hos skolen via `mark_message_read`, `reply_message` og `send_message`. Fejler en afsendelse, får du fejlen "Beskeden blev ikke bekræftet sendt". Tjek så **Sendte beskeder** på ForældreIntra, før du prøver igen.
+
+```yaml
+action: foraeldreintra.send_message
+data:
+  child: Anna
+  recipients: [Karen Klasselærer]
+  subject: Fravær tirsdag
+  text: |-
+    Hej Karen
+
+    Anna er hos tandlægen tirsdag fra kl. 10.
+```
 
 ```yaml
 action: foraeldreintra.mark_homework_done
@@ -242,7 +261,7 @@ Ugeplanens tekst sendes til den AI-tjeneste, du vælger. Lad indstillingen stå 
 ## Privatliv
 
 - Brugernavn og adgangskode gemmes i Home Assistant og sendes kun til skolens SkoleIntra-adresse.
-- Integrationen sender kun læsende forespørgsler. Den markerer aldrig beskeder som læst og ændrer intet hos skolen.
+- Integrationen læser kun hos skolen, med tre undtagelser, som kun sker, når en administrator selv beder om det: markér en besked som læst eller ulæst, svar på en besked og send en ny besked. Alt går gennem biblioteket `foraeldreintra`.
 - Diagnostik fra integrationen fjerner login og erstatter børnenes navne med `child_1`, `child_2` og så videre.
 
 ## Fejlsøgning
@@ -296,7 +315,7 @@ All entity names are translated to English. The cards themselves are in Danish, 
 - **Homework and reminders from the weekly plan.** The teacher's free text becomes dated tasks, such as "bring PE clothes" or "read by Thursday".
 - **Timetable** as a calendar and a sensor, with substitute and absent teachers marked. It comes from SkoleIntra's timetable module, so it works even when no weekly plan is published.
 - **Weekly plan**, combined and split into general, focus and schedule.
-- **Messages** with the unread count and latest subject. The integration only reads. The one exception is **Markér som læst** (mark as read), which you press yourself.
+- **Messages** with the unread count and latest subject. Read whole threads in the messages card, **reply**, or **write a new message** to the school. The integration only changes anything at the school when you send a message or press **Markér som læst** (mark as read) yourself.
 - **School calendar** with trips, events and holidays.
 - **Monthly plans** from after-school care, clubs and cafés, parsed from PDF attachments and shown as a calendar.
 - **Events** for new homework, messages, monthly plans and school events, for notifications.
@@ -360,6 +379,8 @@ type: custom:foraeldreintra-messages-card
 
 The messages card lists the school's messages for all children, newest first. Tap one to read the whole thread and open attachments. A message sent to several of your children appears once. At the top you choose **Alle børn** (all children) or one or more children by their initial, and **Alle** and **Ulæste** switch between all messages and only the unread ones. The choice of children is remembered on the device you use. Unread means unread at ForældreIntra: nothing is marked as read at the school when you open it here. The **Markér som læst** button in the open message does that, and you can mark it as unread again afterwards. A message sent to several of your children is marked for all of them.
 
+**Replying and writing.** **Svar** (reply) in an open message writes to the sender of the latest message you received in the thread, like Svar at ForældreIntra, with your text above the school's quote. A message to several children gets one reply, sent from the first child's inbox. **Ny besked** (new message) at the top: pick a child, one or more recipients among the child's teachers and the school management, a subject of at most 50 characters, and the text. The card asks for confirmation, naming the recipients and the child's inbox, before it sends. A message is sent once and never retried automatically. If sending fails, check **Sendte beskeder** (sent messages) at ForældreIntra before trying again, since the school may have received it. Attachments can't be sent. Note that ForældreIntra itself marks the thread as read when a reply is written.
+
 **Messages can be sensitive.** The card shows them to Home Assistant administrators only, and threads, attachments and `get_message` refuse other users. Put the card on a dashboard with **Admin only** turned on (see `beskeder.yaml`), not on a shared wall screen. The family card's `show_messages` is off by default and is also admin only. Any Home Assistant user can still read the messages sensor's count and latest subject, since Home Assistant has no per entity permissions.
 
 ## Dashboards
@@ -371,7 +392,10 @@ Three ready-made dashboards live in [`docs/dashboards`](docs/dashboards): `vaegs
 - `foraeldreintra.mark_homework_done` and `foraeldreintra.mark_homework_undone` take `homework_id` and an optional `config_entry_id`.
 - `foraeldreintra.get_message` takes `thread_id` (from the messages sensor's `conversations`) and returns the whole thread with text, sender, time and attachments. Administrators only.
 - `foraeldreintra.mark_message_read` takes `thread_id` and optionally `read` (default `true`) and marks the thread as read at ForældreIntra, or as unread with `read: false`, for every child that has it. Administrators only.
-- The homework done state is stored only in Home Assistant. The only thing the integration changes at the school is read and unread through `mark_message_read`.
+- `foraeldreintra.get_message_recipients` takes `child` (name, first name or id) and returns `recipients` with `id`, `name` and `group` (`Staff` or `SchoolManagement`). Administrators only.
+- `foraeldreintra.reply_message` takes `thread_id`, `text` and optionally `child`, and replies to the sender of the latest message in the thread. Sent once. Administrators only.
+- `foraeldreintra.send_message` takes `child`, `recipients` (ids or names from `get_message_recipients`), `subject` (at most 50 characters) and `text`, and sends a new message from the child's inbox. Sent once. Administrators only.
+- The homework done state is stored only in Home Assistant. The integration only changes anything at the school through `mark_message_read`, `reply_message` and `send_message`. If sending fails, the error says the message was not confirmed sent: check **Sendte beskeder** at ForældreIntra before trying again.
 
 ## Events
 
@@ -388,7 +412,7 @@ The weekly plan is parsed with rules by default. You can pick an AI Task entity 
 ## Privacy
 
 - Credentials are stored in Home Assistant and only sent to the school's SkoleIntra address.
-- All requests to the school are read-only.
+- The integration only reads from the school, with three exceptions that happen only when an administrator asks for them: marking a message read or unread, replying, and sending a new message. All of it goes through the `foraeldreintra` library.
 - Diagnostics redact credentials and replace the children's names with `child_1`, `child_2` and so on.
 
 ## Development

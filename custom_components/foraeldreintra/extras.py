@@ -24,6 +24,7 @@ from foraeldreintra import (
     Message,
     MonthlyPlan,
     MonthlyPlanRef,
+    Recipient,
 )
 
 from homeassistant.config_entries import ConfigEntry
@@ -44,6 +45,8 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+RECIPIENTS_CACHE = timedelta(hours=6)
 
 
 def select_plan_refs(refs: list[MonthlyPlanRef], today: date) -> list[MonthlyPlanRef]:
@@ -106,6 +109,7 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._plans: dict[str, MonthlyPlan] = {}
         self._threads: OrderedDict[tuple[str, str, int], dict[str, Any]] = OrderedDict()
         self.attachments: OrderedDict[str, Link] = OrderedDict()
+        self._recipients: dict[str, tuple[datetime, list[Recipient]]] = {}
         super().__init__(
             hass,
             _LOGGER,
@@ -218,7 +222,7 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_mark_read(self, thread_id: str, *, read: bool = True) -> list[str]:
         """Mark a listed thread as read (or unread) at the school, for every child that has it.
 
-        This is the integration's only write to the school. The message sensors
+        One of the integration's three writes to the school. The message sensors
         change at once; the next poll confirms the state from the school.
         Returns the names of the children whose thread was marked.
         """
@@ -228,21 +232,77 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if conv is None:
                 continue
             await self.client.lib.mark_read(
-                child.to_lib(),
-                Conversation(
-                    thread_id=thread_id,
-                    subject=str(conv.get("subject") or ""),
-                    latest_message_id=int(conv.get("latest_message_id") or 0),
-                    date_text=str(conv.get("date_text") or ""),
-                    sender=str(conv.get("sender") or ""),
-                    latest_inbox_message_id=int(conv.get("latest_inbox_message_id") or 0),
-                ),
-                read=read,
+                child.to_lib(), _lib_conversation(thread_id, conv), read=read
             )
             marked.append(child.name)
         if marked and self.data:
             self.async_set_updated_data(self._with_read_state(thread_id, read, marked))
         return marked
+
+    # ------------------------------------------------------------------ writing
+
+    def find_child(self, key: str) -> Child | None:
+        """A child by id, full name or first name (case-insensitive)."""
+        wanted = key.strip().casefold()
+        return next(
+            (
+                c
+                for c in self.children
+                if wanted in (c.id, c.name.casefold(), c.name.split(" ")[0].casefold())
+            ),
+            None,
+        )
+
+    async def async_recipients(self, child: Child) -> list[Recipient]:
+        """Who the parent can write to about this child (cached for a few hours)."""
+        now = dt_util.utcnow()
+        cached = self._recipients.get(child.id)
+        if cached is not None and now - cached[0] < RECIPIENTS_CACHE:
+            return cached[1]
+        recipients = await self.client.lib.message_recipients(child.to_lib())
+        self._recipients[child.id] = (now, recipients)
+        return recipients
+
+    async def async_reply(
+        self, thread_id: str, text: str, child: Child | None = None
+    ) -> str | None:
+        """Reply once to the sender of a listed thread. Returns the child's name.
+
+        Siblings often share a thread; the reply is sent once, from the first
+        child that has it (or ``child``). Returns None if the thread is not listed.
+        """
+        for candidate in [child] if child else self.children:
+            conv = self._conversation(candidate, thread_id)
+            if conv is None:
+                continue
+            await self.client.lib.reply(
+                candidate.to_lib(), _lib_conversation(thread_id, conv), text
+            )
+            await self.async_request_refresh()
+            return candidate.name
+        return None
+
+    async def async_send_message(
+        self, child: Child, recipients: list[str], subject: str, text: str
+    ) -> list[str]:
+        """Write a new message. ``recipients`` are ids or names from async_recipients.
+
+        Returns the recipients' names. Raises ValueError for an unknown recipient.
+        """
+        known = await self.async_recipients(child)
+        chosen: list[Recipient] = []
+        for key in recipients:
+            wanted = key.strip().casefold()
+            match = next(
+                (r for r in known if wanted in (r.id.casefold(), r.name.casefold())), None
+            )
+            if match is None:
+                raise ValueError(f"{key} er ikke blandt modtagerne for {child.name}")
+            if match not in chosen:
+                chosen.append(match)
+        await self.client.lib.send_message(child.to_lib(), chosen, subject, text)
+        await self.async_request_refresh()
+        return [r.name for r in chosen]
 
     def _with_read_state(
         self, thread_id: str, read: bool, children: list[str]
@@ -339,6 +399,18 @@ class ForaldreIntraExtrasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if error:
             result["error"] = error
         return result
+
+
+def _lib_conversation(thread_id: str, conv: dict[str, Any]) -> Conversation:
+    """A listed conversation (sensor dict) as the library's model."""
+    return Conversation(
+        thread_id=thread_id,
+        subject=str(conv.get("subject") or ""),
+        latest_message_id=int(conv.get("latest_message_id") or 0),
+        date_text=str(conv.get("date_text") or ""),
+        sender=str(conv.get("sender") or ""),
+        latest_inbox_message_id=int(conv.get("latest_inbox_message_id") or 0),
+    )
 
 
 def _parse_pdf(data: bytes, ref: MonthlyPlanRef) -> MonthlyPlan:

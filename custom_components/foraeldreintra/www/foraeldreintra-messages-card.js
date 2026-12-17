@@ -8,7 +8,7 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.3.0";
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.4.0";
 // Which children the card shows is remembered per device, like the unread filter in HomeBase.
 const FIM_KIDS_STORAGE = "foraeldreintra.messages.children";
 
@@ -26,7 +26,15 @@ const FIM_ICONS = {
   file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/>', // file-text
   mail: '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/> <rect x="2" y="4" width="20" height="16" rx="2"/>', // mail
   check: '<path d="M20 6 9 17l-5-5"/>', // check
+  reply: '<polyline points="9 17 4 12 9 7"/> <path d="M20 18v-2a4 4 0 0 0-4-4H4"/>', // reply
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/> <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>', // square-pen
+  send: '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/> <path d="m21.854 2.147-10.94 10.939"/>', // send
+  x: '<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>', // x
 };
+// The school's limit for a subject.
+const FIM_SUBJECT_MAX = 50;
+// Recipient groups as the school's "+" picker names them.
+const FIM_GROUPS = [["Staff", "Medarbejdere"], ["SchoolManagement", "Ledelse"]];
 
 const fimIcon = (name) =>
   `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${FIM_ICONS[name] || ""}</svg>`;
@@ -35,6 +43,17 @@ const fimEscape = (value) =>
 // Escape first, then turn plain web addresses into links.
 const fimLinkify = (text) =>
   fimEscape(text).replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)&]/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
+
+const fimSafeId = (value) => String(value).replace(/[^a-zA-Z0-9_-]/g, "_");
+// Danish genitive: "Annas", "Jonas'".
+const fimGenitive = (name) => (/[sxz]$/i.test(name) ? `${name}'` : `${name}s`);
+// "Karen, Bent og Lise".
+const fimJoin = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} og ${names[names.length - 1]}`);
+// The error text Home Assistant passes on from the integration (Danish), or a fallback.
+const fimServiceError = (err, fallback) => {
+  const text = err && (err.message || (err.error && err.error.message));
+  return text ? String(text) : fallback;
+};
 
 const FIM_MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 // The school lists threads by the date it shows, "13. dec." or a time such as "08:12" for today.
@@ -67,8 +86,17 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     this._signed = new Map(); // attachment path -> { url, at }
     this._signing = new Map();
     this._signFailedAt = new Map();
+    // Writing to the school. Text lives here, so a re-render never loses it.
+    this._replies = new Map(); // row key -> { open, text, state: "idle" | "busy" | "error" | "sent", error, to }
+    this._compose = null; // the new message being written: { child, to, subject, text, state, error }
+    this._sentNote = ""; // "Beskeden er sendt til …", until the next new message
+    this._recipients = new Map(); // child name -> { state: "loading" | "ok" | "error", list }
+    this._focusNext = null; // element id to focus after the next render
     this._onClick = this._onClick.bind(this);
+    this._onInput = this._onInput.bind(this);
     this.shadowRoot.addEventListener("click", this._onClick);
+    this.shadowRoot.addEventListener("input", this._onInput);
+    this.shadowRoot.addEventListener("change", this._onInput);
   }
 
   static getStubConfig() {
@@ -215,14 +243,18 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       this._render(true);
       return;
     }
-    this._threads.set(key, { state: "loading" });
+    // A thread that grew (a reply, or a new message) keeps showing what it had while it is fetched again.
+    const prefix = `${conv.thread_path}@`;
+    const before = [...this._threads].find(([k, v]) => k !== key && k.startsWith(prefix) && v.state === "ok");
+    this._threads.set(key, before ? { state: "ok", data: before[1].data } : { state: "loading" });
     this._render(true);
     try {
       const data = await this._hass.callApi("GET", String(conv.thread_path).replace(/^\/api\//, ""));
       this._threads.set(key, { state: "ok", data });
     } catch (_err) {
-      this._threads.set(key, { state: "error" });
+      if (!before) this._threads.set(key, { state: "error" });
     }
+    if (before) this._threads.delete(before[0]);
     this._render(true);
   }
 
@@ -242,6 +274,10 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     const focus = active && active.dataset
       ? ["key", "mark", "kid"].map((k) => [k, active.dataset[k]]).find(([, v]) => v !== undefined)
       : null;
+    // A field or button with an id gets focus (and the caret) back after the render.
+    const field = active && active.id
+      ? { id: active.id, start: active.selectionStart, end: active.selectionEnd }
+      : null;
     const cfg = this._config;
     const multi = sources.length > 1;
     const shown = this._shownKids(sources);
@@ -252,6 +288,12 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     const unread = all.filter((r) => r.unread).length;
     // A thread you just marked as read stays in the unread list until you close it.
     const rows = (this._unreadOnly ? all.filter((r) => r.unread || this._kept.has(r.key)) : all).slice(0, cfg.limit);
+    // An open thread whose newest message changed (a reply was sent, or a poll) is fetched again.
+    for (const r of rows) {
+      if (this._open.has(r.key) && !this._threads.has(this._cacheKey(r.conv))) {
+        Promise.resolve().then(() => this._loadThread(r.conv));
+      }
+    }
     const filter = admin && sources.length && (unread || this._unreadOnly)
       ? `<div class="filter" role="group" aria-label="Vis beskeder">
           <button type="button" class="seg" data-filter="all" aria-pressed="${!this._unreadOnly}">Alle</button>
@@ -267,9 +309,13 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
             .join("")}
         </div>`
       : "";
-    const head = cfg.title || filter || kids
-      ? `<div class="top">${cfg.title ? `<h2>${fimEscape(cfg.title)}</h2>` : "<span></span>"}<div class="tools">${kids}${filter}</div></div>`
+    const write = admin && sources.length && !this._compose
+      ? `<button type="button" class="act new" id="fim-new-open" data-new-open="1">${fimIcon("pen")}<span>Ny besked</span></button>`
       : "";
+    const head = cfg.title || filter || kids || write
+      ? `<div class="top">${cfg.title ? `<h2>${fimEscape(cfg.title)}</h2>` : "<span></span>"}<div class="tools">${kids}${filter}${write}</div></div>`
+      : "";
+    const compose = admin && sources.length ? this._renderCompose(sources) : "";
     const note = this._unreadOnly && admin && sources.length
       ? `<p class="note">Ulæst betyder ulæst på ForældreIntra. At åbne en besked her ændrer det ikke, men Markér som læst gør.</p>`
       : "";
@@ -284,8 +330,21 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     } else {
       body = `<ul class="ledger">${rows.map((r) => this._renderRow(r, multi)).join("")}</ul>`;
     }
-    this.shadowRoot.innerHTML = `<style>${FIM_STYLE}</style><ha-card>${head}${note}${body}</ha-card>`;
-    if (focus) {
+    this.shadowRoot.innerHTML = `<style>${FIM_STYLE}</style><ha-card>${head}${compose}${note}${body}</ha-card>`;
+    const next = this._focusNext;
+    this._focusNext = null;
+    const byId = (id) => (id ? this.shadowRoot.getElementById(id) : null);
+    const target = byId(next) || (field && byId(field.id));
+    if (target) {
+      target.focus();
+      if (!next && typeof field.start === "number" && typeof target.setSelectionRange === "function") {
+        try {
+          target.setSelectionRange(field.start, field.end);
+        } catch (_err) {
+          /* not a text field */
+        }
+      }
+    } else if (focus) {
       const el = this.shadowRoot.querySelector(`[data-${focus[0]}="${CSS.escape(focus[1])}"]`);
       if (el) el.focus();
     }
@@ -317,23 +376,150 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     </li>`;
   }
 
+  /** The fetched thread, or what was shown before it grew while the new one is fetched. */
+  _threadEntry(conv) {
+    const entry = this._threads.get(this._cacheKey(conv));
+    if (entry && entry.state !== "loading") return entry;
+    const prefix = `${conv.thread_path}@`;
+    const before = [...this._threads].find(([k, v]) => k.startsWith(prefix) && v.state === "ok");
+    return before ? before[1] : entry;
+  }
+
   _renderThread(conv, row) {
     const body = this._renderMessages(conv);
-    const entry = this._threads.get(this._cacheKey(conv));
+    const entry = this._threadEntry(conv);
     if (!entry || entry.state !== "ok") return body;
     const marking = this._marking.get(row.key);
     const label = marking === "busy" ? "Markerer …" : row.unread ? "Markér som læst" : "Markér som ulæst";
     const error = marking === "error"
       ? `<p class="error" role="alert">Kunne ikke markere beskeden på ForældreIntra.</p>`
       : "";
+    const reply = this._replies.get(row.key) || {};
+    const replyButton = reply.open
+      ? ""
+      : `<button type="button" class="act" id="fim-reply-btn-${fimSafeId(row.key)}" data-reply="${fimEscape(row.key)}">${fimIcon("reply")}<span>Svar</span></button>`;
+    const sent = reply.state === "sent"
+      ? `<p class="ok" role="status">${fimIcon("check")}<span>Svaret er sendt til ${fimEscape(reply.to)}.</span></p>`
+      : "";
     return `${body}<div class="actions">
+      ${replyButton}
       <button type="button" class="mark" data-mark="${fimEscape(row.key)}" data-read="${row.unread}"${marking === "busy" ? ' aria-disabled="true"' : ""}>${fimIcon(row.unread ? "check" : "mail")}<span>${label}</span></button>
+      ${error}${sent}
+    </div>${reply.open ? this._renderReply(conv, row, reply, entry.data) : ""}`;
+  }
+
+  /** Who "Svar" writes to: the sender of the latest message the parent received. */
+  _replyTo(conv, thread) {
+    const inbox = Number(conv.latest_inbox_message_id) || 0;
+    const messages = thread && Array.isArray(thread.messages) ? thread.messages : [];
+    const message = inbox ? messages.find((m) => Number(m.id) === inbox) : null;
+    return (message && message.sender) || conv.sender || "afsenderen";
+  }
+
+  _renderReply(conv, row, reply, thread) {
+    const id = `fim-reply-${fimSafeId(row.key)}`;
+    const busy = reply.state === "busy";
+    const child = row.children[0];
+    const error = reply.state === "error" ? `<p class="error" role="alert">${fimEscape(reply.error)}</p>` : "";
+    return `<div class="compose reply">
+      <label class="label" for="${id}">Svar til ${fimEscape(this._replyTo(conv, thread))}</label>
+      <textarea id="${id}" class="field" rows="5" data-reply-text="${fimEscape(row.key)}" aria-describedby="${id}-hint"${busy ? " readonly" : ""}>\n${fimEscape(reply.text || "")}</textarea>
+      <p class="hint" id="${id}-hint">Sendes via ForældreIntra fra ${fimEscape(fimGenitive(child.firstName))} indbakke og kan ikke fortrydes.</p>
       ${error}
+      <div class="actions">
+        <button type="button" class="act primary" id="${id}-send" data-reply-send="${fimEscape(row.key)}"${busy ? ' aria-disabled="true"' : ""}>${fimIcon("send")}<span>${busy ? "Sender …" : "Send svar"}</span></button>
+        <button type="button" class="act" id="${id}-cancel" data-reply-cancel="${fimEscape(row.key)}"${busy ? ' aria-disabled="true"' : ""}>Annuller</button>
+      </div>
     </div>`;
   }
 
+  /** "Ny besked": child, recipients, subject and text. */
+  _renderCompose(sources) {
+    const c = this._compose;
+    if (!c) {
+      return this._sentNote
+        ? `<p class="ok sent-note" role="status">${fimIcon("check")}<span>${fimEscape(this._sentNote)}</span></p>`
+        : "";
+    }
+    const busy = c.state === "busy";
+    // While confirming, the message is locked: what is confirmed is what is sent.
+    const confirming = c.state === "confirm" || (busy && c.confirmed);
+    const locked = busy || confirming;
+    const ro = locked ? " disabled" : "";
+    const src = sources.find((s) => s.name === c.child);
+    const childField = sources.length > 1
+      ? `<label class="label" for="fim-new-child">Barn</label>
+        <select id="fim-new-child" class="field" data-new="child"${ro}>
+          <option value="">Vælg barn</option>
+          ${sources.map((s) => `<option value="${fimEscape(s.name)}"${s.name === c.child ? " selected" : ""}>${fimEscape(s.firstName)}</option>`).join("")}
+        </select>`
+      : "";
+    const rec = c.child ? this._recipients.get(c.child) : null;
+    let toField;
+    if (!c.child) {
+      toField = `<p class="label">Til</p><p class="hint">Vælg først et barn.</p>`;
+    } else if (!rec || rec.state === "loading") {
+      toField = `<p class="label">Til</p><p class="hint" role="status">Henter modtagere …</p>`;
+    } else if (rec.state === "error") {
+      toField = `<p class="label">Til</p><p class="error" role="alert">Kunne ikke hente modtagere.</p>
+        <button type="button" class="act retry-to" id="fim-new-retry" data-new-retry="1">Prøv igen</button>`;
+    } else {
+      const byId = new Map(rec.list.map((r) => [r.id, r]));
+      const chosen = c.to.map((id) => byId.get(id)).filter(Boolean);
+      const left = rec.list
+        .filter((r) => !c.to.includes(r.id))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), "da"));
+      const known = FIM_GROUPS.map(([g]) => g);
+      const groups = [...FIM_GROUPS, ["", "Andre"]]
+        .map(([g, label]) => {
+          const items = left.filter((r) => (g ? r.group === g : !known.includes(r.group)));
+          return items.length
+            ? `<optgroup label="${label}">${items.map((r) => `<option value="${fimEscape(r.id)}">${fimEscape(r.name)}</option>`).join("")}</optgroup>`
+            : "";
+        })
+        .join("");
+      const chips = chosen.length
+        ? `<ul class="chips" aria-label="Modtagere">${chosen
+            .map((r) => `<li class="chip"><span>${fimEscape(r.name)}</span><button type="button" class="chip-x" id="fim-new-rm-${fimSafeId(r.id)}" data-new-remove="${fimEscape(r.id)}" aria-label="Fjern ${fimEscape(r.name)}"${locked ? ' aria-disabled="true"' : ""}>${fimIcon("x")}</button></li>`)
+            .join("")}</ul>`
+        : "";
+      toField = `<label class="label" for="fim-new-to">Til</label>${chips}
+        ${locked ? "" : `<select id="fim-new-to" class="field" data-new="to">
+          <option value="">${chosen.length ? "Tilføj modtager" : "Vælg modtager"}</option>${groups}
+        </select>`}`;
+    }
+    const hint = src
+      ? `Sendes via ForældreIntra fra ${fimEscape(fimGenitive(src.firstName))} indbakke og kan ikke fortrydes.`
+      : "Sendes via ForældreIntra og kan ikke fortrydes.";
+    const error = c.state === "error" ? `<p class="error" role="alert">${fimEscape(c.error)}</p>` : "";
+    const actions = confirming
+      ? `<div class="confirm">
+          <p id="fim-new-question">Send „${fimEscape(c.subject.trim())}“ til ${fimEscape(fimJoin(this._recipientNames(c)))} fra ${fimEscape(fimGenitive(src ? src.firstName : c.child))} indbakke?</p>
+          <div class="actions">
+            <button type="button" class="act primary" id="fim-new-confirm" data-new-send="1" aria-describedby="fim-new-question"${busy ? ' aria-disabled="true"' : ""}>${fimIcon("send")}<span>${busy ? "Sender …" : "Ja, send"}</span></button>
+            <button type="button" class="act" id="fim-new-edit" data-new-edit="1"${busy ? ' aria-disabled="true"' : ""}>Ret beskeden</button>
+          </div>
+        </div>`
+      : `<div class="actions">
+          <button type="button" class="act primary" id="fim-new-send" data-new-send="1">${fimIcon("send")}<span>Send besked</span></button>
+          <button type="button" class="act" id="fim-new-cancel" data-new-cancel="1">Annuller</button>
+        </div>`;
+    return `<section class="compose new" aria-labelledby="fim-new-title">
+      <h3 id="fim-new-title">Ny besked</h3>
+      ${childField}
+      ${toField}
+      <div class="label-row"><label class="label" for="fim-new-subject">Emne</label><span class="counter" id="fim-new-count">${c.subject.length}/${FIM_SUBJECT_MAX}</span></div>
+      <input id="fim-new-subject" class="field" type="text" maxlength="${FIM_SUBJECT_MAX}" data-new="subject" value="${fimEscape(c.subject)}" aria-describedby="fim-new-count"${locked ? " readonly" : ""} />
+      <label class="label" for="fim-new-text">Besked</label>
+      <textarea id="fim-new-text" class="field" rows="6" data-new="text" aria-describedby="fim-new-hint"${locked ? " readonly" : ""}>\n${fimEscape(c.text)}</textarea>
+      <p class="hint" id="fim-new-hint">${hint}</p>
+      ${error}
+      ${actions}
+    </section>`;
+  }
+
   _renderMessages(conv) {
-    const entry = this._threads.get(this._cacheKey(conv));
+    const entry = this._threadEntry(conv);
     if (!entry || entry.state === "loading") return `<p class="muted" role="status">Henter beskeden …</p>`;
     if (entry.state === "error") {
       return `<p class="error" role="alert">Kunne ikke hente beskeden.</p><button type="button" class="retry" data-retry="${fimEscape(conv.thread_path)}">Prøv igen</button>`;
@@ -386,12 +572,16 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       if (row && this._marking.get(row.key) !== "busy") this._markRead(row, mark.dataset.read === "true");
       return;
     }
+    const button = target.closest("button");
+    if (button && this._onWriteClick(button)) return;
     const head = target.closest("button.head");
     if (head) {
       const key = head.dataset.key;
       if (this._open.has(key)) {
         this._open.delete(key);
         this._kept.delete(key);
+        const reply = this._replies.get(key);
+        if (reply && reply.state === "sent") this._replies.delete(key);
         this._render(true);
         return;
       }
@@ -416,6 +606,213 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
         if (url) window.open(url, "_blank", "noopener");
       });
     }
+  }
+
+  /** Buttons for writing to the school. Returns true when the click was one of them. */
+  _onWriteClick(button) {
+    const d = button.dataset;
+    const row = (key) => this._rows(this._sources()).find((r) => r.key === key);
+    if (d.reply !== undefined) {
+      const old = this._replies.get(d.reply);
+      this._replies.set(d.reply, { text: old && old.state !== "sent" ? old.text : "", state: "idle", error: "", open: true });
+      this._focusNext = `fim-reply-${fimSafeId(d.reply)}`;
+      this._render(true);
+      return true;
+    }
+    if (d.replySend !== undefined) {
+      const r = row(d.replySend);
+      if (r) this._sendReply(r);
+      return true;
+    }
+    if (d.replyCancel !== undefined) {
+      const reply = this._replies.get(d.replyCancel);
+      if (reply && reply.state === "busy") return true;
+      this._replies.delete(d.replyCancel);
+      this._focusNext = `fim-reply-btn-${fimSafeId(d.replyCancel)}`;
+      this._render(true);
+      return true;
+    }
+    if (d.newOpen !== undefined) {
+      this._openCompose();
+      return true;
+    }
+    const c = this._compose;
+    if (!c) return false;
+    if (d.newSend !== undefined) {
+      this._sendNew();
+      return true;
+    }
+    if (c.state === "busy") return true;
+    if (d.newEdit !== undefined) {
+      Object.assign(c, { state: "idle", confirmed: false });
+      this._focusNext = "fim-new-text";
+      this._render(true);
+      return true;
+    }
+    if (c.state === "confirm" && d.newRemove !== undefined) return true;
+    if (d.newCancel !== undefined) {
+      this._compose = null;
+      this._focusNext = "fim-new-open";
+      this._render(true);
+      return true;
+    }
+    if (d.newRemove !== undefined) {
+      c.to = c.to.filter((id) => id !== d.newRemove);
+      this._focusNext = "fim-new-to";
+      this._render(true);
+      return true;
+    }
+    if (d.newRetry !== undefined) {
+      this._loadRecipients(c.child, true);
+      return true;
+    }
+    return false;
+  }
+
+  _onInput(ev) {
+    const t = ev.target instanceof Element ? ev.target : null;
+    if (!t) return;
+    if (t.dataset.replyText !== undefined) {
+      const reply = this._replies.get(t.dataset.replyText);
+      if (reply) reply.text = t.value;
+      return;
+    }
+    const c = this._compose;
+    const field = t.dataset.new;
+    if (!c || !field || c.state === "busy" || c.state === "confirm") return;
+    if (field === "subject") {
+      c.subject = t.value;
+      const count = this.shadowRoot.getElementById("fim-new-count");
+      if (count) count.textContent = `${t.value.length}/${FIM_SUBJECT_MAX}`;
+    } else if (field === "text") {
+      c.text = t.value;
+    } else if (ev.type === "change" && field === "child") {
+      // Teachers differ per class: a new child starts with no recipients.
+      c.child = t.value;
+      c.to = [];
+      this._focusNext = "fim-new-child";
+      if (c.child) this._loadRecipients(c.child);
+      else this._render(true);
+    } else if (ev.type === "change" && field === "to" && t.value) {
+      if (!c.to.includes(t.value)) c.to.push(t.value);
+      this._focusNext = "fim-new-to";
+      this._render(true);
+    }
+  }
+
+  _openCompose() {
+    const sources = this._sources();
+    const shown = this._shownKids(sources);
+    // One child (or one chosen in the filter) is picked for you.
+    const only = sources.length === 1 ? sources[0] : shown.length === 1 ? shown[0] : null;
+    this._compose = { child: only ? only.name : "", to: [], subject: "", text: "", state: "idle", error: "" };
+    this._sentNote = "";
+    this._focusNext = only ? "fim-new-to" : "fim-new-child";
+    if (only) this._loadRecipients(only.name);
+    else this._render(true);
+  }
+
+  async _loadRecipients(child, again = false) {
+    const hit = this._recipients.get(child);
+    if (hit && hit.state !== "error" && !again) {
+      this._render(true);
+      return;
+    }
+    this._recipients.set(child, { state: "loading", list: [] });
+    this._render(true);
+    try {
+      const res = await this._hass.callService("foraeldreintra", "get_message_recipients", { child }, undefined, false, true);
+      const list = res && res.response && Array.isArray(res.response.recipients) ? res.response.recipients : [];
+      this._recipients.set(child, { state: "ok", list });
+    } catch (_err) {
+      this._recipients.set(child, { state: "error", list: [] });
+    }
+    if (this._compose && this._compose.child === child && !this._focusNext) {
+      const active = this.shadowRoot.activeElement;
+      if (!active || active.id === "fim-new-retry" || active.id === "fim-new-open") this._focusNext = "fim-new-to";
+    }
+    this._render(true);
+  }
+
+  /** Send once. The busy state ignores further clicks, so a message is never sent twice. */
+  async _sendReply(row) {
+    const reply = this._replies.get(row.key);
+    if (!reply || reply.state === "busy") return;
+    const id = `fim-reply-${fimSafeId(row.key)}`;
+    if (!String(reply.text || "").trim()) {
+      Object.assign(reply, { state: "error", error: "Skriv et svar først." });
+      this._focusNext = id;
+      this._render(true);
+      return;
+    }
+    const conv = row.conv;
+    const thread = (this._threadEntry(conv) || {}).data;
+    const to = this._replyTo(conv, thread);
+    Object.assign(reply, { state: "busy", error: "" });
+    this._render(true);
+    try {
+      await this._hass.callService(
+        "foraeldreintra",
+        "reply_message",
+        { thread_id: String(conv.thread_id), text: reply.text, child: String(conv.child_id || row.children[0].name) },
+        undefined,
+        false
+      );
+      this._replies.set(row.key, { open: false, text: "", state: "sent", error: "", to });
+      this._focusNext = `fim-reply-btn-${fimSafeId(row.key)}`;
+    } catch (err) {
+      Object.assign(reply, { state: "error", error: fimServiceError(err, "Svaret blev ikke sendt.") });
+      this._focusNext = `${id}-send`;
+    }
+    this._render(true);
+  }
+
+  _recipientNames(c) {
+    const rec = this._recipients.get(c.child);
+    return c.to.map((id) => ((rec && rec.list.find((r) => r.id === id)) || { name: id }).name);
+  }
+
+  async _sendNew() {
+    const c = this._compose;
+    if (!c || c.state === "busy") return;
+    const missing = [
+      [!c.child, "fim-new-child", "vælg et barn"],
+      [!c.to.length, "fim-new-to", "vælg en modtager"],
+      [!c.subject.trim(), "fim-new-subject", "skriv et emne"],
+      [!c.text.trim(), "fim-new-text", "skriv en besked"],
+    ].filter(([bad]) => bad);
+    if (missing.length) {
+      Object.assign(c, { state: "error", error: `Før beskeden kan sendes: ${fimJoin(missing.map((m) => m[2]))}.` });
+      this._focusNext = missing[0][1];
+      this._render(true);
+      return;
+    }
+    if (c.state !== "confirm") {
+      // First click: ask. The second click ("Ja, send") sends.
+      Object.assign(c, { state: "confirm", error: "" });
+      this._focusNext = "fim-new-confirm";
+      this._render(true);
+      return;
+    }
+    const names = this._recipientNames(c);
+    Object.assign(c, { state: "busy", error: "", confirmed: true });
+    this._render(true);
+    try {
+      await this._hass.callService(
+        "foraeldreintra",
+        "send_message",
+        { child: c.child, recipients: [...c.to], subject: c.subject.trim(), text: c.text },
+        undefined,
+        false
+      );
+      this._compose = null;
+      this._sentNote = `Beskeden er sendt til ${fimJoin(names)}.`;
+      this._focusNext = "fim-new-open";
+    } catch (err) {
+      Object.assign(c, { state: "error", error: fimServiceError(err, "Beskeden blev ikke sendt."), confirmed: false });
+      this._focusNext = "fim-new-send";
+    }
+    this._render(true);
   }
 
   /**
@@ -504,13 +901,16 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
 const FIM_STYLE = `
   /* Hallmark · shape: app screen · genre: editorial · theme: brand (Home Assistant theme variables) · redesign: none, sibling of the family card
    * paper: the HA card background · accent: one per child, on its initial only · display: HA body face · body: HA body face
-   * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread, unread only, marking, mark failed, children filtered
-   * axes: ha/ha/per-child · posture: ledger · contrast: pass · v1.0.0 */
+   * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread, unread only, marking, mark failed, children filtered, replying, composing, recipients loading, recipients failed, missing fields, confirming, sending, sent, send failed
+   * axes: ha/ha/per-child · posture: ledger · contrast: pass · v1.1.0 */
+  /* Hallmark · waive 26a · a deep Tab walk in Playwright reaches every control in the shadow root (11 with Ny besked open, 9 with Svar) and each shows its :focus-visible outline · sloplint reads document.activeElement, which in a shadow DOM is the card's host element */
   /* Hallmark · note · :host is this card's :root (shadow DOM); html and body belong to the Home Assistant document */
   :host {
     --fim-ink: var(--primary-text-color, #1d2125);
     --fim-muted: var(--secondary-text-color, #5b626b);
     --fim-rule: var(--divider-color, #e2e4e7);
+    /* Form field edges need 3:1 against the card; the divider colour is lighter than that. */
+    --fim-rule-strong: color-mix(in srgb, var(--fim-ink) 55%, var(--fim-paper));
     --fim-paper: var(--ha-card-background, var(--card-background-color, #fcfcfb));
     --fim-paper-2: color-mix(in srgb, var(--fim-ink) 6%, var(--fim-paper));
     --fim-focus: var(--primary-color, #2d6a8f);
@@ -606,7 +1006,7 @@ const FIM_STYLE = `
   .files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .mark .icon { width: 16px; height: 16px; color: var(--fim-muted); }
-  .file, .retry, .mark {
+  .file, .retry, .mark, .act {
     display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; cursor: pointer;
     border: 1px solid var(--fim-rule); border-radius: var(--fim-radius); background: transparent;
     color: var(--fim-ink); font: inherit; font-size: var(--fim-text-sm);
@@ -615,17 +1015,55 @@ const FIM_STYLE = `
   .retry { align-self: flex-start; }
   .file { text-decoration: none; }
   .file .icon { width: 16px; height: 16px; color: var(--fim-muted); }
-  .file:hover, .retry:hover, .mark:hover:not([aria-disabled="true"]) { background: var(--fim-paper-2); }
-  .file:active, .retry:active, .mark:active:not([aria-disabled="true"]) { transform: translateY(1px); }
+  .file:hover, .retry:hover, .mark:hover:not([aria-disabled="true"]), .act:hover:not([aria-disabled="true"]) { background: var(--fim-paper-2); }
+  .file:active, .retry:active, .mark:active:not([aria-disabled="true"]), .act:active:not([aria-disabled="true"]) { transform: translateY(1px); }
   /* Busy keeps focus on the button (a disabled button would drop it), so it is only dimmed. */
-  .mark[aria-disabled="true"] { cursor: progress; color: var(--fim-muted); }
-  .file:focus-visible, .retry:focus-visible, .mark:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 2px; }
+  .mark[aria-disabled="true"], .act[aria-disabled="true"] { cursor: progress; color: var(--fim-muted); }
+  .file:focus-visible, .retry:focus-visible, .mark:focus-visible, .act:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 2px; }
+  .act .icon { width: 16px; height: 16px; color: var(--fim-muted); }
+  /* Send: the one filled button, in ink, so it reads in both themes. */
+  .act.primary { background: var(--fim-ink); border-color: var(--fim-ink); color: var(--fim-paper); font-weight: 600; }
+  .act.primary .icon { color: inherit; }
+  .act.primary:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--fim-ink) 82%, var(--fim-paper)); }
+  .act.primary[aria-disabled="true"] { background: var(--fim-paper-2); border-color: var(--fim-rule); color: var(--fim-muted); }
+
+  .compose { display: flex; flex-direction: column; gap: 6px; }
+  .compose > * { max-width: 68ch; }
+  .compose.reply { padding-top: 4px; }
+  .compose.new { padding: 4px 0 24px; }
+  .compose .actions { margin-top: 8px; }
+  h3 { margin: 0 0 2px; font-size: var(--fim-text); font-weight: 600; }
+  .label { margin-top: 8px; font-size: var(--fim-text-sm); font-weight: 600; }
+  .label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 8px; }
+  .label-row .label { margin-top: 0; }
+  .counter { color: var(--fim-muted); font-size: var(--fim-text-xs); font-variant-numeric: tabular-nums; }
+  .field {
+    box-sizing: border-box; width: 100%; min-height: 40px; padding: 8px 10px; margin: 0;
+    border: 1px solid var(--fim-rule-strong); border-radius: var(--fim-radius);
+    background: var(--fim-paper); color: var(--fim-ink); font: inherit; font-size: var(--fim-text);
+  }
+  textarea.field { min-height: 120px; resize: vertical; line-height: 1.45; }
+  .field:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 1px; }
+  .field[readonly], .field:disabled { color: var(--fim-muted); background: var(--fim-paper-2); }
+  .hint { color: var(--fim-muted); font-size: var(--fim-text-sm); }
+  .retry-to { align-self: flex-start; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding-left: 12px; border-radius: 16px; background: var(--fim-paper-2); font-size: var(--fim-text-sm); }
+  .chip-x { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--fim-muted); cursor: pointer; }
+  .chip-x .icon { width: 14px; height: 14px; }
+  .chip-x:hover:not([aria-disabled="true"]) { color: var(--fim-ink); }
+  .chip-x:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: -2px; }
+  .ok { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fim-text-sm); }
+  .ok .icon { width: 16px; height: 16px; flex: none; }
+  .sent-note { display: flex; padding-bottom: 12px; }
+  .confirm { margin-top: 8px; padding: 12px; border-radius: var(--fim-radius); background: var(--fim-paper-2); }
+  .confirm p { font-weight: 600; }
   .error { color: var(--fim-error); }
   .empty { padding: 16px 0 12px; color: var(--fim-muted); }
 
   @media (prefers-reduced-motion: reduce) {
-    .head, .chev, .file, .retry, .seg, .mark, .kid .initial { transition: none; }
-    .file:active, .retry:active, .mark:active { transform: none; }
+    .head, .chev, .file, .retry, .seg, .mark, .act, .kid .initial { transition: none; }
+    .file:active, .retry:active, .mark:active, .act:active { transform: none; }
   }
 `;
 
@@ -637,6 +1075,6 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "foraeldreintra-messages-card")) window.customCards.push({
   type: "foraeldreintra-messages-card",
   name: "ForældreIntra beskeder",
-  description: `Skolens beskeder til alle børn. Åbn en besked for at læse den. (v${FORAELDREINTRA_MESSAGES_CARD_VERSION})`,
+  description: `Skolens beskeder til alle børn. Læs, svar og skriv nye beskeder. (v${FORAELDREINTRA_MESSAGES_CARD_VERSION})`,
   preview: true,
 });
