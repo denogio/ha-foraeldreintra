@@ -8,7 +8,7 @@
  * copyright notice and this permission notice appear in all copies.
  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
  */
-const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.4.0";
+const FORAELDREINTRA_MESSAGES_CARD_VERSION = "1.4.1";
 // Which children the card shows is remembered per device, like the unread filter in HomeBase.
 const FIM_KIDS_STORAGE = "foraeldreintra.messages.children";
 
@@ -310,7 +310,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
         </div>`
       : "";
     const write = admin && sources.length && !this._compose
-      ? `<button type="button" class="act new" id="fim-new-open" data-new-open="1">${fimIcon("pen")}<span>Ny besked</span></button>`
+      ? `<button type="button" class="act new" id="fim-new-open" data-new-open="1"${this._sentNote ? ' aria-describedby="fim-new-sent"' : ""}>${fimIcon("pen")}<span>Ny besked</span></button>`
       : "";
     const head = cfg.title || filter || kids || write
       ? `<div class="top">${cfg.title ? `<h2>${fimEscape(cfg.title)}</h2>` : "<span></span>"}<div class="tools">${kids}${filter}${write}</div></div>`
@@ -395,11 +395,14 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       ? `<p class="error" role="alert">Kunne ikke markere beskeden på ForældreIntra.</p>`
       : "";
     const reply = this._replies.get(row.key) || {};
+    const sentId = `fim-reply-sent-${fimSafeId(row.key)}`;
+    // The confirmation is new markup on every render, so a live region alone may go unheard:
+    // the button that gets focus after sending also points at it.
     const replyButton = reply.open
       ? ""
-      : `<button type="button" class="act" id="fim-reply-btn-${fimSafeId(row.key)}" data-reply="${fimEscape(row.key)}">${fimIcon("reply")}<span>Svar</span></button>`;
+      : `<button type="button" class="act" id="fim-reply-btn-${fimSafeId(row.key)}" data-reply="${fimEscape(row.key)}"${reply.state === "sent" ? ` aria-describedby="${sentId}"` : ""}>${fimIcon("reply")}<span>Svar</span></button>`;
     const sent = reply.state === "sent"
-      ? `<p class="ok" role="status">${fimIcon("check")}<span>Svaret er sendt til ${fimEscape(reply.to)}.</span></p>`
+      ? `<p class="ok" id="${sentId}" role="status">${fimIcon("check")}<span>Svaret er sendt til ${fimEscape(reply.to)}.</span></p>`
       : "";
     return `${body}<div class="actions">
       ${replyButton}
@@ -420,10 +423,12 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     const id = `fim-reply-${fimSafeId(row.key)}`;
     const busy = reply.state === "busy";
     const child = row.children[0];
-    const error = reply.state === "error" ? `<p class="error" role="alert">${fimEscape(reply.error)}</p>` : "";
+    const failed = reply.state === "error";
+    const error = failed ? `<p class="error" id="${id}-error" role="alert">${fimEscape(reply.error)}</p>` : "";
+    const describedBy = failed ? `${id}-error ${id}-hint` : `${id}-hint`;
     return `<div class="compose reply">
       <label class="label" for="${id}">Svar til ${fimEscape(this._replyTo(conv, thread))}</label>
-      <textarea id="${id}" class="field" rows="5" data-reply-text="${fimEscape(row.key)}" aria-describedby="${id}-hint"${busy ? " readonly" : ""}>\n${fimEscape(reply.text || "")}</textarea>
+      <textarea id="${id}" class="field" rows="5" data-reply-text="${fimEscape(row.key)}" aria-describedby="${describedBy}"${reply.empty ? ' aria-invalid="true"' : ""}${busy ? " readonly" : ""}>\n${fimEscape(reply.text || "")}</textarea>
       <p class="hint" id="${id}-hint">Sendes via ForældreIntra fra ${fimEscape(fimGenitive(child.firstName))} indbakke og kan ikke fortrydes.</p>
       ${error}
       <div class="actions">
@@ -438,7 +443,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     const c = this._compose;
     if (!c) {
       return this._sentNote
-        ? `<p class="ok sent-note" role="status">${fimIcon("check")}<span>${fimEscape(this._sentNote)}</span></p>`
+        ? `<p class="ok sent-note" id="fim-new-sent" role="status">${fimIcon("check")}<span>${fimEscape(this._sentNote)}</span></p>`
         : "";
     }
     const busy = c.state === "busy";
@@ -446,10 +451,16 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     const confirming = c.state === "confirm" || (busy && c.confirmed);
     const locked = busy || confirming;
     const ro = locked ? " disabled" : "";
+    const bad = new Set(c.state === "error" ? c.missing || [] : []);
+    // A missing field says so, and points at the error that names it.
+    const invalid = (fieldId, own = "") => {
+      const ids = [bad.has(fieldId) ? "fim-new-error" : "", own].filter(Boolean).join(" ");
+      return `${bad.has(fieldId) ? ' aria-invalid="true"' : ""}${ids ? ` aria-describedby="${ids}"` : ""}`;
+    };
     const src = sources.find((s) => s.name === c.child);
     const childField = sources.length > 1
       ? `<label class="label" for="fim-new-child">Barn</label>
-        <select id="fim-new-child" class="field" data-new="child"${ro}>
+        <select id="fim-new-child" class="field" data-new="child"${invalid("fim-new-child")}${ro}>
           <option value="">Vælg barn</option>
           ${sources.map((s) => `<option value="${fimEscape(s.name)}"${s.name === c.child ? " selected" : ""}>${fimEscape(s.firstName)}</option>`).join("")}
         </select>`
@@ -483,15 +494,16 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
             .map((r) => `<li class="chip"><span>${fimEscape(r.name)}</span><button type="button" class="chip-x" id="fim-new-rm-${fimSafeId(r.id)}" data-new-remove="${fimEscape(r.id)}" aria-label="Fjern ${fimEscape(r.name)}"${locked ? ' aria-disabled="true"' : ""}>${fimIcon("x")}</button></li>`)
             .join("")}</ul>`
         : "";
-      toField = `<label class="label" for="fim-new-to">Til</label>${chips}
-        ${locked ? "" : `<select id="fim-new-to" class="field" data-new="to">
+      // Locked: the chips are the whole answer, and the select the label named is gone.
+      toField = `${locked ? `<p class="label">Til</p>` : `<label class="label" for="fim-new-to">Til</label>`}${chips}
+        ${locked ? "" : `<select id="fim-new-to" class="field" data-new="to"${invalid("fim-new-to")}>
           <option value="">${chosen.length ? "Tilføj modtager" : "Vælg modtager"}</option>${groups}
         </select>`}`;
     }
     const hint = src
       ? `Sendes via ForældreIntra fra ${fimEscape(fimGenitive(src.firstName))} indbakke og kan ikke fortrydes.`
       : "Sendes via ForældreIntra og kan ikke fortrydes.";
-    const error = c.state === "error" ? `<p class="error" role="alert">${fimEscape(c.error)}</p>` : "";
+    const error = c.state === "error" ? `<p class="error" id="fim-new-error" role="alert">${fimEscape(c.error)}</p>` : "";
     const actions = confirming
       ? `<div class="confirm">
           <p id="fim-new-question">Send „${fimEscape(c.subject.trim())}“ til ${fimEscape(fimJoin(this._recipientNames(c)))} fra ${fimEscape(fimGenitive(src ? src.firstName : c.child))} indbakke?</p>
@@ -509,9 +521,9 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       ${childField}
       ${toField}
       <div class="label-row"><label class="label" for="fim-new-subject">Emne</label><span class="counter" id="fim-new-count">${c.subject.length}/${FIM_SUBJECT_MAX}</span></div>
-      <input id="fim-new-subject" class="field" type="text" maxlength="${FIM_SUBJECT_MAX}" data-new="subject" value="${fimEscape(c.subject)}" aria-describedby="fim-new-count"${locked ? " readonly" : ""} />
+      <input id="fim-new-subject" class="field" type="text" maxlength="${FIM_SUBJECT_MAX}" data-new="subject" value="${fimEscape(c.subject)}"${invalid("fim-new-subject", "fim-new-count")}${locked ? " readonly" : ""} />
       <label class="label" for="fim-new-text">Besked</label>
-      <textarea id="fim-new-text" class="field" rows="6" data-new="text" aria-describedby="fim-new-hint"${locked ? " readonly" : ""}>\n${fimEscape(c.text)}</textarea>
+      <textarea id="fim-new-text" class="field" rows="6" data-new="text"${invalid("fim-new-text", "fim-new-hint")}${locked ? " readonly" : ""}>\n${fimEscape(c.text)}</textarea>
       <p class="hint" id="fim-new-hint">${hint}</p>
       ${error}
       ${actions}
@@ -740,7 +752,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     if (!reply || reply.state === "busy") return;
     const id = `fim-reply-${fimSafeId(row.key)}`;
     if (!String(reply.text || "").trim()) {
-      Object.assign(reply, { state: "error", error: "Skriv et svar først." });
+      Object.assign(reply, { state: "error", error: "Skriv et svar først.", empty: true });
       this._focusNext = id;
       this._render(true);
       return;
@@ -748,7 +760,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
     const conv = row.conv;
     const thread = (this._threadEntry(conv) || {}).data;
     const to = this._replyTo(conv, thread);
-    Object.assign(reply, { state: "busy", error: "" });
+    Object.assign(reply, { state: "busy", error: "", empty: false });
     this._render(true);
     try {
       await this._hass.callService(
@@ -762,7 +774,8 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       this._focusNext = `fim-reply-btn-${fimSafeId(row.key)}`;
     } catch (err) {
       Object.assign(reply, { state: "error", error: fimServiceError(err, "Svaret blev ikke sendt.") });
-      this._focusNext = `${id}-send`;
+      // Not on "Send svar": one Enter there would send again before Sendte beskeder is checked.
+      this._focusNext = id;
     }
     this._render(true);
   }
@@ -782,14 +795,14 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       [!c.text.trim(), "fim-new-text", "skriv en besked"],
     ].filter(([bad]) => bad);
     if (missing.length) {
-      Object.assign(c, { state: "error", error: `Før beskeden kan sendes: ${fimJoin(missing.map((m) => m[2]))}.` });
+      Object.assign(c, { state: "error", error: `Før beskeden kan sendes: ${fimJoin(missing.map((m) => m[2]))}.`, missing: missing.map((m) => m[1]) });
       this._focusNext = missing[0][1];
       this._render(true);
       return;
     }
     if (c.state !== "confirm") {
       // First click: ask. The second click ("Ja, send") sends.
-      Object.assign(c, { state: "confirm", error: "" });
+      Object.assign(c, { state: "confirm", error: "", missing: [] });
       this._focusNext = "fim-new-confirm";
       this._render(true);
       return;
@@ -809,7 +822,7 @@ class ForaeldreIntraMessagesCard extends HTMLElement {
       this._sentNote = `Beskeden er sendt til ${fimJoin(names)}.`;
       this._focusNext = "fim-new-open";
     } catch (err) {
-      Object.assign(c, { state: "error", error: fimServiceError(err, "Beskeden blev ikke sendt."), confirmed: false });
+      Object.assign(c, { state: "error", error: fimServiceError(err, "Beskeden blev ikke sendt."), confirmed: false, missing: [] });
       this._focusNext = "fim-new-send";
     }
     this._render(true);
@@ -902,8 +915,9 @@ const FIM_STYLE = `
   /* Hallmark · shape: app screen · genre: editorial · theme: brand (Home Assistant theme variables) · redesign: none, sibling of the family card
    * paper: the HA card background · accent: one per child, on its initial only · display: HA body face · body: HA body face
    * nav: kept (the HA dashboard) · signature: the inbox ledger, a message opens in place · states: default, hover, focus, active, open, loading, error, empty, unread, unread only, marking, mark failed, children filtered, replying, composing, recipients loading, recipients failed, missing fields, confirming, sending, sent, send failed
-   * axes: ha/ha/per-child · posture: ledger · contrast: pass · v1.1.0 */
-  /* Hallmark · waive 26a · a deep Tab walk in Playwright reaches every control in the shadow root (11 with Ny besked open, 9 with Svar) and each shows its :focus-visible outline · sloplint reads document.activeElement, which in a shadow DOM is the card's host element */
+   * axes: ha/ha/per-child · posture: ledger · contrast: pass · v1.4.1 */
+  /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: R, theme colours were trusted as is; focus, links, errors and locked fields are now mixed toward the ink so they hold contrast on any HA theme */
+  /* Hallmark · dismissed 26a · sloplint reads document.activeElement, which in a shadow DOM is the card's host element; shoot.py walks Tab through the inbox, Svar and Ny besked and asserts a :focus-visible outline at 3:1 or better on every control */
   /* Hallmark · note · :host is this card's :root (shadow DOM); html and body belong to the Home Assistant document */
   :host {
     --fim-ink: var(--primary-text-color, #1d2125);
@@ -913,9 +927,13 @@ const FIM_STYLE = `
     --fim-rule-strong: color-mix(in srgb, var(--fim-ink) 55%, var(--fim-paper));
     --fim-paper: var(--ha-card-background, var(--card-background-color, #fcfcfb));
     --fim-paper-2: color-mix(in srgb, var(--fim-ink) 6%, var(--fim-paper));
-    --fim-focus: var(--primary-color, #2d6a8f);
-    --fim-link: var(--primary-color, #2d6a8f);
-    --fim-error: var(--error-color, #b3261e);
+    /* Theme colours like HA's #03a9f4 and #db4437 are too light on a light card: mixing toward
+       the ink darkens them in light themes and lightens them in dark ones. */
+    --fim-focus: color-mix(in srgb, var(--primary-color, #2d6a8f) 70%, var(--fim-ink));
+    --fim-link: color-mix(in srgb, var(--primary-color, #2d6a8f) 60%, var(--fim-ink));
+    --fim-error: color-mix(in srgb, var(--error-color, #b3261e) 75%, var(--fim-ink));
+    /* Muted text on the grey surface needs more weight than on the card. */
+    --fim-muted-2: color-mix(in srgb, var(--fim-muted) 70%, var(--fim-ink));
     --fim-on-accent: #fbfbf9;
     --fim-accent-0: #2d6a8f;
     --fim-accent-1: #a5562a;
@@ -949,7 +967,7 @@ const FIM_STYLE = `
   .filter { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--fim-radius); background: var(--fim-paper-2); }
   .seg {
     display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; cursor: pointer;
-    border: 0; border-radius: 6px; background: transparent; color: var(--fim-muted);
+    border: 0; border-radius: 6px; background: transparent; color: var(--fim-muted-2);
     font: inherit; font-size: var(--fim-text-sm); transition: background-color var(--fim-dur) ease-out, color var(--fim-dur) ease-out;
   }
   .seg:hover { color: var(--fim-ink); }
@@ -1044,12 +1062,16 @@ const FIM_STYLE = `
   }
   textarea.field { min-height: 120px; resize: vertical; line-height: 1.45; }
   .field:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: 1px; }
-  .field[readonly], .field:disabled { color: var(--fim-muted); background: var(--fim-paper-2); }
+  /* Locked while confirming: this is the text being checked, so it keeps the ink; the grey says locked. */
+  .field[readonly], .field:disabled { color: var(--fim-ink); background: var(--fim-paper-2); }
   .hint { color: var(--fim-muted); font-size: var(--fim-text-sm); }
   .retry-to { align-self: flex-start; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding-left: 12px; border-radius: 16px; background: var(--fim-paper-2); font-size: var(--fim-text-sm); }
-  .chip-x { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--fim-muted); cursor: pointer; }
+  .chip-x { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--fim-muted-2); cursor: pointer; }
+  /* A larger hit area than the visible circle, for thumbs. */
+  .chip-x::before { content: ""; position: absolute; inset: -6px; }
+  .chip-x[aria-disabled="true"] { cursor: default; opacity: 0.4; }
   .chip-x .icon { width: 14px; height: 14px; }
   .chip-x:hover:not([aria-disabled="true"]) { color: var(--fim-ink); }
   .chip-x:focus-visible { outline: 2px solid var(--fim-focus); outline-offset: -2px; }

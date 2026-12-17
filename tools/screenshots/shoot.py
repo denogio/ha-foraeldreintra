@@ -30,6 +30,7 @@ SHOTS = [
     ("messages-dark.png", "theme=dark&view=messages&open=" + quote("Pakkeliste til lejrskolen"), (760, 900)),
     ("messages-reply-light.png", "theme=light&view=messages&write=reply&open=" + quote("Pakkeliste til lejrskolen"), (760, 900)),
     ("messages-new-dark.png", "theme=dark&view=messages&write=new", (760, 900)),
+    ("messages-confirm-mobile-light.png", "theme=light&view=messages&write=confirm", (390, 1100)),
 ]
 
 
@@ -112,19 +113,137 @@ def check_messages_card(browser, base: str) -> list[str]:
     problems += check_mark_read(browser, base)
     problems += check_reply(browser, base)
     problems += check_new_message(browser, base)
+    problems += check_focus_rings(browser, base)
+    problems += check_text_contrast(browser, base)
     return problems
 
 
 def _open_page(browser, base: str, query: str):
     context = browser.new_context(viewport={"width": 760, "height": 1200}, locale="da-DK", timezone_id="Europe/Copenhagen")
     page = context.new_page()
-    page.goto(f"{base}?theme=light&view=messages&{query}")
+    page.goto(f"{base}?view=messages&{query}&theme=light")  # a theme in query comes first and wins
     page.wait_for_function("window.__ready === true")
     return context, page, page.locator("foraeldreintra-messages-card")
 
 
 def _focused_id(page) -> str:
     return page.evaluate("(document.activeElement && document.activeElement.shadowRoot && document.activeElement.shadowRoot.activeElement || {}).id || ''")
+
+
+def _described_by_status(page, text: str) -> bool:
+    """The focused control's aria-describedby names an element containing text."""
+    return page.evaluate(
+        """(text) => {
+          const root = document.activeElement && document.activeElement.shadowRoot;
+          const el = root && root.activeElement;
+          const ids = ((el && el.getAttribute("aria-describedby")) || "").split(/\\s+/).filter(Boolean);
+          return ids.some((id) => { const d = root.getElementById(id); return d && d.textContent.includes(text); });
+        }""",
+        text,
+    )
+
+
+FOCUS_WALK = """() => {
+  const host = document.querySelector("foraeldreintra-messages-card");
+  const root = host.shadowRoot;
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgba = (css) => {
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillStyle = "#000"; probe.fillStyle = css; probe.fillRect(0, 0, 1, 1);
+    return [...probe.getImageData(0, 0, 1, 1).data];
+  };
+  const lum = ([r, g, b]) => {
+    const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const behind = (el, inset) => {
+    // An inset ring sits on the element itself; an outset one on what is behind it.
+    let node = inset ? el : el.parentElement || el.getRootNode().host;
+    while (node) {
+      const c = rgba(getComputedStyle(node).backgroundColor);
+      if (c[3] === 255) return c;
+      node = node.parentElement || (node.getRootNode() && node.getRootNode().host) || null;
+    }
+    return rgba(getComputedStyle(document.body).backgroundColor);
+  };
+  const el = root.activeElement;
+  if (!el) return null;
+  const st = getComputedStyle(el);
+  const ring = rgba(st.outlineColor);
+  const bg = behind(el, parseFloat(st.outlineOffset) < 0);
+  const [a, b] = [lum(ring), lum(bg)].sort((x, y) => y - x);
+  return { id: el.id || el.className || el.tagName, tag: el.tagName, style: st.outlineStyle, width: parseFloat(st.outlineWidth), ratio: (a + 0.05) / (b + 0.05) };
+}"""
+
+
+TEXT_CONTRAST = """(sel) => {
+  const root = document.querySelector("foraeldreintra-messages-card").shadowRoot;
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgba = (css) => { probe.clearRect(0, 0, 1, 1); probe.fillStyle = "#000"; probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [...probe.getImageData(0, 0, 1, 1).data]; };
+  const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  return [...root.querySelectorAll(sel)].map((el) => {
+    let node = el; let bg = null;
+    while (node && !bg) { const c = rgba(getComputedStyle(node).backgroundColor); if (c[3] === 255) bg = c; node = node.parentElement || (node.getRootNode().host) || null; }
+    const [a, b] = [lum(rgba(getComputedStyle(el).color)), lum(bg || [255, 255, 255])].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+  });
+}"""
+
+
+def check_text_contrast(browser, base: str) -> list[str]:
+    """Gate 40 on the states HA's theme colours made hard: errors, links, locked fields, filter buttons."""
+    problems: list[str] = []
+    cases = [
+        ("fail=send&write=confirm", "#fim-new-confirm", ".compose.new .error", "send error"),
+        ("write=confirm", None, ".field[readonly]", "locked field"),
+        ("open=" + quote("Forældremøde i januar"), None, ".text a", "message link"),
+        ("", None, '.seg[aria-pressed="false"]', "filter button"),
+    ]
+    for theme in ("light", "dark"):
+        for query, click, sel, what in cases:
+            context, page, card = _open_page(browser, base, f"theme={theme}&{query}")
+            if click:
+                card.locator(click).click()
+                page.wait_for_timeout(600)
+            ratios = page.evaluate(TEXT_CONTRAST, sel)
+            if not ratios:
+                problems.append(f"messages ({theme}): no {what} to measure")
+            elif min(ratios) < 4.5:
+                problems.append(f"messages ({theme}): {what} text at {min(ratios):.2f}:1, want 4.5:1")
+            context.close()
+    return problems
+
+
+def check_focus_rings(browser, base: str) -> list[str]:
+    """Gate 26a: Tab through the card; every control shows an outline at 3:1 or better."""
+    problems: list[str] = []
+    for theme in ("light", "dark"):
+        for query, what in ((f"theme={theme}&write=reply&open=" + quote("Pakkeliste til lejrskolen"), "Svar"), (f"theme={theme}&write=new", "Ny besked"), (f"theme={theme}&open=" + quote("Forældremøde i januar"), "link")):
+            context, page, _card = _open_page(browser, base, query)
+            # Start before the card, whatever the harness focused last.
+            page.evaluate("""() => { const b = document.createElement('button'); b.textContent = 'start';
+              document.body.prepend(b); b.focus(); }""")
+            seen = 0
+            entered = False
+            reached_link = False
+            for _ in range(80):
+                page.keyboard.press("Tab")
+                ring = page.evaluate(FOCUS_WALK) if page.evaluate("document.activeElement && document.activeElement.tagName") == "FORAELDREINTRA-MESSAGES-CARD" else None
+                if ring is None:
+                    if entered:
+                        break
+                    continue
+                entered = True
+                seen += 1
+                reached_link = reached_link or ring["tag"] == "A"
+                if ring["style"] == "none" or ring["width"] < 2 or ring["ratio"] < 3:
+                    problems.append(f"messages ({theme}, {what}): focus ring on {ring['id']} is {ring['style']} {ring['width']}px at {ring['ratio']:.2f}:1")
+            if what == "link" and not reached_link:
+                problems.append(f"messages ({theme}): Tab never reached the link in the message")
+            if seen < 8:
+                problems.append(f"messages ({theme}, {what}): Tab reached only {seen} controls in the card")
+            context.close()
+    return problems
 
 
 def _calls(page, service: str) -> list[dict]:
@@ -173,6 +292,8 @@ def check_reply(browser, base: str) -> list[str]:
         problems.append("messages: no confirmation after a reply")
     if card.locator("textarea[data-reply-text]").count() or not _focused_id(page).startswith("fim-reply-btn-"):
         problems.append("messages: after sending, the box stays open or focus is not on Svar")
+    if not _described_by_status(page, "Svaret er sendt"):
+        problems.append("messages: the focused Svar button does not point at the sent confirmation")
     if card.locator(".panel .msg").count() != 3:
         problems.append(f"messages: the thread shows {card.locator('.panel .msg').count()} messages after a reply, want 3")
     context.close()
@@ -188,6 +309,9 @@ def check_reply(browser, base: str) -> list[str]:
         problems.append(f"messages: a failed reply shows {alert!r}, not the integration's error")
     if card.locator("textarea[data-reply-text]").input_value() != text or card.locator('button[data-reply-send][aria-disabled="true"]').count():
         problems.append("messages: a failed reply loses the text or leaves the button disabled")
+    # Focus on Send svar would make one Enter send again before Sendte beskeder is checked.
+    if not _focused_id(page).startswith("fim-reply-") or _focused_id(page).endswith("-send") or not _described_by_status(page, "Sendte beskeder"):
+        problems.append(f"messages: after a failed reply focus is on {_focused_id(page)!r}, not the text with its error")
     context.close()
     return problems
 
@@ -209,6 +333,9 @@ def check_new_message(browser, base: str) -> list[str]:
     alert = " ".join(card.locator('.compose.new [role="alert"]').all_inner_texts())
     if "vælg et barn, vælg en modtager, skriv et emne og skriv en besked" not in alert:
         problems.append(f"messages: missing fields say {alert!r}")
+    invalid = card.locator('[aria-invalid="true"]').evaluate_all("els => els.map(e => e.id)")
+    if invalid != ["fim-new-child", "fim-new-subject", "fim-new-text"] or not _described_by_status(page, "vælg et barn"):
+        problems.append(f"messages: missing fields marked {invalid}, or the focused field does not point at the error")
     card.locator("#fim-new-child").select_option("Anna Bøgh")
     page.wait_for_timeout(500)
     calls = _calls(page, "get_message_recipients")
@@ -266,6 +393,8 @@ def check_new_message(browser, base: str) -> list[str]:
         problems.append("messages: no confirmation after sending a new message")
     if _focused_id(page) != "fim-new-open":
         problems.append("messages: focus is not back on Ny besked after sending")
+    if not _described_by_status(page, "Beskeden er sendt"):
+        problems.append("messages: the focused Ny besked button does not point at the sent confirmation")
 
     # Teachers differ per child: changing child clears the recipients. Anna's list is cached.
     card.locator("button[data-new-open]").click()

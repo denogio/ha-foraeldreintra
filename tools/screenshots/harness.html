@@ -210,7 +210,7 @@
       }
       await new Promise((r) => setTimeout(r, 200));
     }
-    // Screenshots of writing: write=reply opens Svar in the open thread, write=new fills in a new message.
+    // Screenshots of writing: write=reply opens Svar in the open thread, write=new fills in a new message, write=confirm also asks to send it.
     const write = params.get("write");
     const root = card.shadowRoot;
     const type = async (sel, text) => {
@@ -231,7 +231,7 @@
       await wait(100);
       await type("textarea[data-reply-text]", "Tak for listen. Lars har ikke nogen sovepose, så vi låner en af hans fætter.\n\nVenlig hilsen\nDemo");
       root.querySelector("textarea[data-reply-text]").blur();
-    } else if (write === "new") {
+    } else if (write === "new" || write === "confirm") {
       root.querySelector("button[data-new-open]").click();
       await wait(100);
       await choose("#fim-new-child", "Anna Bøgh");
@@ -240,6 +240,11 @@
       await type("#fim-new-subject", "Annas fravær i næste uge");
       await type("#fim-new-text", "Hej Karen\n\nAnna er hos tandlægen tirsdag fra kl. 10 og kommer i skole bagefter.\n\nVenlig hilsen\nDemo");
       root.querySelector("#fim-new-text").blur();
+      if (write === "confirm") {
+        root.querySelector("#fim-new-send").click();
+        await wait(100);
+        root.querySelector("#fim-new-confirm").blur();
+      }
     }
     await wait(100);
     window.__ready = true;

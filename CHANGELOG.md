@@ -2,6 +2,18 @@
 
 Alle væsentlige ændringer i ForældreIntra til Home Assistant. *[English below](#changelog-english).*
 
+## 3.4.1
+
+### Rettet
+
+Beskedkortet er gennemgået for tilgængelighed (kort 1.4.1):
+
+- Fokusringen, links og fejltekster tager stadig farve fra dit tema, men blandes mod tekstfarven, så de er tydelige nok i både lyst og mørkt tema. Med Home Assistants standardfarver var de for svage på et lyst kort.
+- Felterne, du bekræfter, før en ny besked sendes, står nu i almindelig tekstfarve. Knappen **Ulæste** og krydset på en modtager er også gjort tydeligere.
+- Fejler et svar, flyttes fokus til svarteksten og ikke til **Send svar**, så ét tryk på Enter ikke sender igen, før du har tjekket **Sendte beskeder**.
+- Skærmlæsere får besked om, at et svar eller en ny besked er sendt, og om hvilke felter der mangler.
+- Krydset på en modtager har et større trykfelt, og mens du bekræfter, ser modtagerne låste ud.
+
 ## 3.4.0
 
 ### Nyt
@@ -119,6 +131,18 @@ Se [udgivelserne på GitHub](https://github.com/denogio/ha-foraeldreintra/releas
 <a id="changelog-english"></a>
 
 # Changelog (English)
+
+## 3.4.1
+
+### Fixed
+
+The messages card had an accessibility review (card 1.4.1):
+
+- The focus ring, links and error text still take their colour from your theme, but are mixed toward the text colour so they are clear enough in light and dark themes. With Home Assistant's default colours they were too faint on a light card.
+- The fields you confirm before a new message is sent now use the normal text colour. The **Ulæste** button and the remove cross on a recipient are clearer too.
+- When a reply fails, focus moves to the reply text rather than **Send svar**, so one Enter does not send again before you have checked **Sendte beskeder**.
+- Screen readers announce that a reply or a new message was sent, and which fields are missing.
+- The remove cross on a recipient has a larger touch area, and recipients look locked while you confirm.
 
 ## 3.4.0
 
